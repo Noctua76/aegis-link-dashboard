@@ -10,9 +10,12 @@ const settingsSource = fs.readFileSync(
   "utf8"
 );
 
-test("Incident Rules presents the two-hour resolved timeline window", () => {
-  assert.match(settingsSource, /<span>Timeline Reset<\/span>\s*<strong>2 hours<\/strong>/);
-  assert.doesNotMatch(settingsSource, /<span>Timeline Reset<\/span>\s*<strong>1 hour<\/strong>/);
+test("Incident Rules uses the authenticated execution contract rather than a hardcoded reset label", () => {
+  const component = fs.readFileSync(path.join(dirname, "../src/components/OperationalSettings.jsx"), "utf8");
+  assert.match(settingsSource, /<OperationalSettings[^>]+section="rules"/);
+  assert.match(component, /Resolved Timeline Visibility/);
+  assert.match(component, /rules.resolvedTimelineVisibilityHours/);
+  assert.doesNotMatch(component, /Timeline Reset/);
 });
 
 test("new Guard fields use explicit autofill-safe semantics", () => {

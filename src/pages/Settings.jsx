@@ -1,4 +1,6 @@
 import { useEffect, useState, useRef } from "react";
+import { useOperationalConfig } from "../hooks/useOperationalConfig";
+import OperationalSettings from "../components/OperationalSettings";
 import SystemIntegrationStatus from "../components/SystemIntegrationStatus";
 import SettingsOverlay from "../components/SettingsOverlay";
 import SettingsDialog from "../components/SettingsDialog";
@@ -78,6 +80,7 @@ const { canViewAlerts, canManageAlerts } = getAlertCapabilities(hasPermission);
   const getSessionToken = () => getDashboardSessionToken(readDashboardSession());
 
   const [systemStatus, setSystemStatus] = useState(null);
+  const operationalConfigState = useOperationalConfig(storedCurrentUser);
   const [alertConfig, setAlertConfig] = useState(null);
   const [recipients, setRecipients] = useState([]);
   const [showRecipientsModal, setShowRecipientsModal] = useState(false);
@@ -4140,25 +4143,7 @@ setShowRecipientsModal(true)
     ))}
   </div>
 </div>
-        <div className="settings-card">
-          <h3>Notifications</h3>
-
-          <div className="settings-item">
-            <span>Desktop Alerts</span>
-            <strong>Enabled</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Sound Alerts</span>
-            <strong>Enabled</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Push Notifications</span>
-            <strong>Disabled</strong>
-          </div>
-        </div>
-
+        <OperationalSettings configState={operationalConfigState} section="notifications" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
   </div>
   <div className="settings-column">
   {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
@@ -4194,47 +4179,8 @@ setShowRecipientsModal(true)
       </div>
     </div>
   )}
-<div className="settings-card">
-  <h3>Incident Rules</h3>
-
-  <div className="settings-item">
-    <span>Timeline Reset</span>
-    <strong>2 hours</strong>
-  </div>
-
-  <div className="settings-item">
-    <span>Default Priority</span>
-    <strong>High</strong>
-  </div>
-
-  <div className="settings-item">
-    <span>AI Intake</span>
-    <strong>Enabled</strong>
-  </div>
-</div>
-        <div className="settings-card">
-          <h3>AI Configuration</h3>
-
-          <div className="settings-item">
-  <span>Assistant</span>
-
-  <strong>
-    {systemStatus?.services?.ai_intake?.configured
-      ? "Enabled"
-      : "Disabled"}
-  </strong>
-</div>
-
-          <div className="settings-item">
-            <span>Model</span>
-            <strong>GPT-4.1-mini</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Auto Summary</span>
-            <strong>Enabled</strong>
-          </div>
-        </div>
+<OperationalSettings configState={operationalConfigState} section="rules" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+<OperationalSettings configState={operationalConfigState} section="ai" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
   </div>
 </div>
       </section>
