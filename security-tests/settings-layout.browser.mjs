@@ -71,11 +71,14 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
    await r.respond({status,headers,contentType:'application/json',body:JSON.stringify(data)});responses.push({path:url.pathname,method:r.method()});
   });
   const click=async text=>{
-    const handle=await page.evaluateHandle(text=>{
+    // Native Locator reacquires after a tenant rerender and waits for stable layout.
+    // JSON string encoding keeps the synthetic button label a literal, not script input.
+    const locate=new Function(`
       const layer=document.querySelector('dialog.settings-ux-dialog[open]')||document.querySelector('.modal-overlay[aria-modal="true"]');
-      return [...(layer||document).querySelectorAll('button')].find(b=>b.textContent.trim()===text&&b.getClientRects().length&&!b.closest('[inert]'));
-    },text);
-    const element=handle.asElement();assert.ok(element,`Missing button: ${text}`);await element.click();await handle.dispose();
+      return [...(layer||document).querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getClientRects().length&&!b.closest('[inert]'));
+    `);
+    try { await page.locator(locate).setTimeout(10000).click(); }
+    catch(error) { throw new Error(`Active button ${text}: ${error.message}`); }
   };
   const until=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error('Synthetic transport stage not reached');};
   const input=async(selector,value)=>page.$eval(selector,(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);
