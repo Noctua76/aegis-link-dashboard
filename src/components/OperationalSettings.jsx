@@ -40,7 +40,7 @@ export default function OperationalSettings({ section, session, configState, can
     {details && <SettingsDialog title="Notification Details" onClose={() => setDetails(false)}>
       {notificationRows(true)}
       <p className="settings-muted-text">Implemented describes available code, not current permission, configuration or confirmed delivery. Dashboard in-app panels use authenticated polling and follow permissions.</p>
-      <p className="settings-muted-text">Change times use Europe/Athens. Missing historical evidence remains Unknown. A deployment status publisher is not necessarily the code author or approver.</p>
+      <p className="settings-muted-text">Change times use Europe/Athens. Missing historical evidence remains Unknown. Commit authors and status publishers are not assumed to be change actors.</p>
       <h4>Guard Push Evidence</h4>
       <Row label="VAPID Configuration" value={push.configured} />
       <Row label="Tenant Push Status" value={push.status} />

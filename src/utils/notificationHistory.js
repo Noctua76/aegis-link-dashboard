@@ -11,5 +11,5 @@ export function notificationChangeDetails(history, id, currentValue) {
     return { lastChanged: 'Unknown', changedBy: 'Unknown' };
   }
   return { lastChanged: new Date(entry.last_changed_at).toLocaleString('el-GR', { timeZone: 'Europe/Athens' }),
-    changedBy: entry.actor_verified === true && entry.actor_type === 'deployment_status_publisher' && /^GitHub deployment status publisher: [a-zA-Z0-9][a-zA-Z0-9[\]-]{0,80}$/.test(entry.changed_by || '') ? entry.changed_by : 'Unknown' };
+    changedBy: entry.actor_verified === true && entry.actor_type === 'deployment_automation' && entry.changed_by === (id.startsWith('dashboard.') ? 'GitHub Pages deployment automation' : 'Railway deployment automation') && entry.status_publisher?.id === (id.startsWith('dashboard.') ? 41898282 : 68434857) && entry.status_publisher?.login === (id.startsWith('dashboard.') ? 'github-actions[bot]' : 'railway-app[bot]') ? entry.changed_by : 'Unknown' };
 }
