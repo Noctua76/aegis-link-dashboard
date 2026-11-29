@@ -1,4 +1,7 @@
 import { useEffect, useState, useRef } from "react";
+import SystemIntegrationStatus from "../components/SystemIntegrationStatus";
+import SettingsOverlay from "../components/SettingsOverlay";
+import SettingsDialog from "../components/SettingsDialog";
 import SiteIncidentQuestionnaire from "../components/SiteIncidentQuestionnaire";
 import "./Settings.css";
 import { API_BASE_URL } from "../config/api";
@@ -57,7 +60,7 @@ const guardPasswordStatusLabel = (status) => ({
   temporary_expired: "Temporary password expired",
 }[status] || "Password status unknown");
 
-function Settings({ permissions = null }) {
+function SettingsContent({ permissions = null }) {
   const storedCurrentUser = readDashboardSession();
 
 const isSystemOwner =
@@ -85,6 +88,11 @@ const archivedSites = sites.filter(
   (site) => site.status === "archived"
 );
 const [guards, setGuards] = useState([]);
+const [guardSearch, setGuardSearch] = useState("");
+const [userSearch, setUserSearch] = useState("");
+const [showNewGuardModal, setShowNewGuardModal] = useState(false);
+const [showIntegrationsModal, setShowIntegrationsModal] = useState(false);
+
 const [users, setUsers] = useState([]);
 const [dashboardRoles, setDashboardRoles] = useState([]);
 const [rolePermissions, setRolePermissions] = useState([]);
@@ -238,6 +246,9 @@ const [newGuard, setNewGuard] = useState({
 });
 const [showNewGuardPassword, setShowNewGuardPassword] = useState(false);
 const [guardCredentialResult, setGuardCredentialResult] = useState(null);
+useEffect(() => {
+  if (guardCredentialResult) setShowNewGuardModal(false);
+}, [guardCredentialResult]);
 const [guardPasswordCopied, setGuardPasswordCopied] = useState(false);
 const [guardActionError, setGuardActionError] = useState("");
 const [resettingGuardId, setResettingGuardId] = useState(null);
@@ -2869,12 +2880,7 @@ const cancelManualPatrol = async (item) => {
 )}
 
 {showTemporaryAccessModal && (
-  <div
-    className="modal-overlay"
-    onClick={() =>
-      setShowTemporaryAccessModal(false)
-    }
-  >
+  <SettingsOverlay onClick={() => setShowTemporaryAccessModal(false)}>
     <div
       className="recipients-modal temporary-access-modal"
       role="dialog"
@@ -2997,7 +3003,7 @@ const cancelManualPatrol = async (item) => {
         )}
       </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
   </section>
@@ -3166,7 +3172,7 @@ const cancelManualPatrol = async (item) => {
   </section>
 )}
 
-      <section className="settings-grid">
+      <section className="settings-grid settings-refined">
         {canViewAlerts && <div className="settings-card">
   <h3>Alert Configuration</h3>
 
@@ -3358,10 +3364,7 @@ setShowRecipientsModal(true)
   </div>
 
   {showTestAlertHistoryModal && (
-    <div
-      className="modal-overlay"
-      onMouseDown={() => setShowTestAlertHistoryModal(false)}
-    >
+    <SettingsOverlay onMouseDown={() => setShowTestAlertHistoryModal(false)}>
       <div
         className="test-alert-history-modal"
         role="dialog"
@@ -3501,7 +3504,7 @@ setShowRecipientsModal(true)
     )}
   </section>
       </div>
-    </div>
+    </SettingsOverlay>
   )}
 </div>}
 
@@ -3557,6 +3560,7 @@ setShowRecipientsModal(true)
 
   <hr />
 
+  <div className="settings-sites-list settings-scroll-list" tabIndex={0} role="region" aria-label="Sites list">
   {sites.filter((site) => site.status !== "archived").map((site) => (
   <div
     key={site.id}
@@ -3776,6 +3780,7 @@ setShowRecipientsModal(true)
   </div>
 ))}
 
+</div>
 <button
   type="button"
   className="archived-sites-trigger"
@@ -3934,16 +3939,316 @@ setShowRecipientsModal(true)
 </dialog>
 </div>
 
-<div className="settings-users-layout">
-
 <div className="settings-card">
   <h3>Guards Management</h3>
+  {hasPermission("guards.manage") && <button type="button" className="secondary-button" onClick={() => setShowNewGuardModal(true)}>+ New Guard</button>}
+  <div className="settings-list-toolbar">
+    <label htmlFor="settings-guard-search">Guards <span>{guards.length} total</span></label>
+    <input id="settings-guard-search" type="search" placeholder="Search name, username or site" value={guardSearch} onChange={(event) => setGuardSearch(event.target.value)} />
+  </div>
+
+  {guardActionError && <p className="settings-error-text">{guardActionError}</p>}
+
+  {guardCredentialResult && (
+    <div className="guard-credentials-panel" role="status">
+      <strong>Save these credentials now</strong>
+      <p>This temporary password is shown once and cannot be retrieved later.</p>
+      <dl>
+        <div><dt>Guard</dt><dd>{guardCredentialResult.full_name}</dd></div>
+        <div><dt>Username</dt><dd>{guardCredentialResult.username}</dd></div>
+        <div><dt>Temporary password</dt><dd>{guardCredentialResult.temporary_password}</dd></div>
+        <div><dt>Expires</dt><dd>{new Date(guardCredentialResult.expires_at).toLocaleString()}</dd></div>
+      </dl>
+      <div className="guard-password-actions">
+        <button type="button" onClick={copyGuardCredentials}>
+          {guardPasswordCopied ? "Copied" : "Copy credentials"}
+        </button>
+        <button type="button" className="secondary-button" onClick={downloadGuardCredentials}>
+          Download credentials
+        </button>
+        <button type="button" className="secondary-button" onClick={() => setGuardCredentialResult(null)}>
+          Close
+        </button>
+      </div>
+    </div>
+  )}
+
+  <hr />
+
+  <div className="settings-guards-list settings-scroll-list" tabIndex={0} role="region" aria-label="Guards list">
+  {guards.length > 0 && !guards.some((guard) => [guard.full_name, guard.username, guard.site_name].some((value) => String(value || "").toLocaleLowerCase().includes(guardSearch.trim().toLocaleLowerCase()))) && <p className="settings-muted-text">No matching guards.</p>}
+  {[...guards]
+  .filter((guard) => [guard.full_name, guard.username, guard.site_name].some((value) => String(value || "").toLocaleLowerCase().includes(guardSearch.trim().toLocaleLowerCase())))
+  .sort((a, b) =>
+    (a.full_name || "").localeCompare(b.full_name || "")
+  )
+  .map((guard, index) => (
+    <div
+  key={guard.id}
+  className="settings-item"
+  style={{ cursor: "pointer" }}
+  role="button"
+  tabIndex={0}
+  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setProfileGuard(guard); } }}
+  onClick={() => setProfileGuard(guard)}
+>
+      <span>
+        {index + 1}. {guard.full_name}
+        <br />
+        <small>
+          {guard.username} · {guard.site_name || "No site"}
+        </small>
+      </span>
+
+      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+  <strong>
+    {guard.active ? "Active" : "Inactive"}
+  </strong>
+  <span className={`guard-password-status ${guard.password_status || "unknown"}`}>
+    {guardPasswordStatusLabel(guard.password_status)}
+  </span>
+
+
+</div>
+    </div>
+  ))}
+</div>
+</div>
+
+  {hasPermission("users.view") && (
+  <div className="settings-card users-management-card">
+    <h3>Users Management</h3>
+
+    {hasPermission("users.manage") && <button
+  type="button"
+  className="secondary-button"
+  onClick={() => {
+    setNewUser({
+      full_name: "",
+      username: "",
+      email: "",
+      secondary_email: "",
+      phone: "",
+      mobile_phone: "",
+      backup_phone: "",
+      role: dashboardRoles.find((role) => role.code === "viewer")?.id || "viewer",
+      status: "active",
+    });
+
+    setNewUserError("");
+    setShowNewUserModal(true);
+  }}
+>
+  + New User
+</button>}
+
+<hr />
+
+<div className="settings-list-toolbar">
+  <label htmlFor="settings-user-search">Users <span>{users.length} total</span></label>
+  <input id="settings-user-search" type="search" placeholder="Search name, username or role" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} />
+</div>
+<div className="users-list settings-scroll-list" tabIndex={0} role="region" aria-label="Users list">
+{loadingUsers && (
+  <p className="settings-muted-text">Loading users...</p>
+)}
+
+{usersError && (
+  <p className="settings-error-text">{usersError}</p>
+)}
+
+{!loadingUsers && !usersError && users.length === 0 && (
+  <p className="settings-muted-text">No users found.</p>
+)}
+
+{!loadingUsers && !usersError && users.length > 0 && !users.some((user) => [user.full_name, user.username, user.role_name, user.role_code, user.role].some((value) => String(value || "").toLocaleLowerCase().includes(userSearch.trim().toLocaleLowerCase()))) && <p className="settings-muted-text">No matching users.</p>}
+{!loadingUsers &&
+  !usersError &&
+  [...users]
+    .filter((user) => [user.full_name, user.username, user.role_name, user.role_code, user.role].some((value) => String(value || "").toLocaleLowerCase().includes(userSearch.trim().toLocaleLowerCase())))
+    .sort((a, b) =>
+      (a.full_name || "").localeCompare(b.full_name || "")
+    )
+    .map((user, index) => (
+  <div
+  key={user.id}
+  className="settings-item"
+  style={{ cursor: "pointer" }}
+  role="button"
+  tabIndex={0}
+  onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); loadUserDetails(user.id); } }}
+  onClick={() => loadUserDetails(user.id)}
+>
+    <span>
+  {index + 1}. {user.full_name}
+  <br />
+
+  <small>
+    {user.role_name || formatUserRole(user.role_code || user.role)}
+  </small>
+
+  <br />
+
+  <small className="settings-user-username">
+    Username: {user.username}
+  </small>
+</span>
+
+    <span
+  className={
+    user.status === "active"
+      ? "status-badge active"
+      : "status-badge inactive"
+  }
+>
+  {user.status === "active" ? "Active" : "Inactive"}
+</span>
+  </div>
+))}
+</div>
+</div>
+  )}
+
+<div className="settings-independent-columns">
+  <div className="settings-column">
+        <div className="settings-card">
+          <h3>Guard Sessions</h3>
+
+          <div className="settings-item">
+            <span>Heartbeat</span>
+            <strong>30 sec</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Offline Timeout</span>
+            <strong>90 sec</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Auto Close</span>
+            <strong>Enabled</strong>
+          </div>
+        </div>
+
+<div className="settings-card settings-integrations-card">
+  <div className="settings-section-heading"><h3>System Integrations</h3>
+    <button type="button" className="secondary-button" onClick={() => setShowIntegrationsModal(true)}>View Details</button>
+  </div>
+  <div className="settings-integration-summary">
+    {[["web_app", "Web App"], ["backend_api", "Backend API"], ["sms_gateway", "SMS Gateway"], ["voice_calls", "Voice Calls"], ["database", "Database"]].map(([key, label]) => (
+      <div className="settings-item" key={key}><span>{label}</span><SystemIntegrationStatus status={systemStatus?.services?.[key]?.status} /></div>
+    ))}
+  </div>
+</div>
+        <div className="settings-card">
+          <h3>Notifications</h3>
+
+          <div className="settings-item">
+            <span>Desktop Alerts</span>
+            <strong>Enabled</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Sound Alerts</span>
+            <strong>Enabled</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Push Notifications</span>
+            <strong>Disabled</strong>
+          </div>
+        </div>
+
+  </div>
+  <div className="settings-column">
+  {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
+    <div className="settings-card role-management-card">
+      <div className="role-management-header">
+        <div>
+          <h3>Role Management</h3>
+          <p className="settings-muted-text">Roles organize backend-enforced permissions.</p>
+        </div>
+        {canManageRoles && (
+          <button type="button" className="secondary-button" onClick={openNewRole}>+ New Role</button>
+        )}
+      </div>
+      {roleManagementError && <p className="settings-error-text">{roleManagementError}</p>}
+      <div className="role-management-list settings-scroll-list" tabIndex={0} role="region" aria-label="Roles list">
+        {dashboardRoles.map((role) => (
+          <button
+            type="button"
+            className="role-management-row"
+            key={role.id}
+            disabled={!canManageRoles || role.code === "system_owner"}
+            onClick={() => {
+              setEditingRole({ ...role, permissions: role.permissions || [] });
+              setShowRoleModal(true);
+            }}
+          >
+            <span><strong>{role.name}</strong><small>{role.user_count} user(s) · {role.permissions?.length || 0} permissions</small></span>
+            <span className={`status-badge ${role.is_active ? "active" : "inactive"}`}>
+              {role.code === "system_owner" ? "Protected" : role.is_active ? "Active" : "Inactive"}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  )}
+<div className="settings-card">
+  <h3>Incident Rules</h3>
+
+  <div className="settings-item">
+    <span>Timeline Reset</span>
+    <strong>2 hours</strong>
+  </div>
+
+  <div className="settings-item">
+    <span>Default Priority</span>
+    <strong>High</strong>
+  </div>
+
+  <div className="settings-item">
+    <span>AI Intake</span>
+    <strong>Enabled</strong>
+  </div>
+</div>
+        <div className="settings-card">
+          <h3>AI Configuration</h3>
+
+          <div className="settings-item">
+  <span>Assistant</span>
+
+  <strong>
+    {systemStatus?.services?.ai_intake?.configured
+      ? "Enabled"
+      : "Disabled"}
+  </strong>
+</div>
+
+          <div className="settings-item">
+            <span>Model</span>
+            <strong>GPT-4.1-mini</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Auto Summary</span>
+            <strong>Enabled</strong>
+          </div>
+        </div>
+  </div>
+</div>
+      </section>
+
+      {showNewGuardModal && hasPermission("guards.manage") && (
+        <SettingsDialog title="Create New Guard" onClose={() => setShowNewGuardModal(false)} actions={<button type="button" onClick={addGuard}>Add Guard</button>}>
+          <div className="settings-new-guard-fields">
   {hasPermission("guards.manage") && <>
 
   <input
     type="text"
     name="new_guard_full_name"
     autoComplete="off"
+    aria-label="Full name"
     placeholder="Full name"
     value={newGuard.full_name}
     onChange={(e) =>
@@ -3958,6 +4263,7 @@ setShowRecipientsModal(true)
     type="text"
     name="new_guard_username"
     autoComplete="off"
+    aria-label="Username"
     placeholder="Username"
     value={newGuard.username}
     onChange={(e) =>
@@ -3972,6 +4278,7 @@ setShowRecipientsModal(true)
     type="tel"
     name="new_guard_phone"
     autoComplete="tel"
+    aria-label="Phone"
     placeholder="Phone"
     value={newGuard.phone}
     onChange={(e) =>
@@ -3987,6 +4294,7 @@ setShowRecipientsModal(true)
       type={showNewGuardPassword ? "text" : "password"}
       name="new_guard_temporary_password"
       autoComplete="new-password"
+    aria-label="Temporary password"
       placeholder="Temporary password"
       value={newGuard.password}
       onChange={(e) =>
@@ -4028,6 +4336,7 @@ setShowRecipientsModal(true)
   </small>
 
   <select
+    aria-label="Assign guard to site"
     value={newGuard.site_id}
     onChange={(e) =>
       setNewGuard({
@@ -4046,295 +4355,27 @@ setShowRecipientsModal(true)
     ))}
   </select>
 
-  <button onClick={addGuard}>Add Guard</button>
   </>}
-
-  {guardActionError && <p className="settings-error-text">{guardActionError}</p>}
-
-  {guardCredentialResult && (
-    <div className="guard-credentials-panel" role="status">
-      <strong>Save these credentials now</strong>
-      <p>This temporary password is shown once and cannot be retrieved later.</p>
-      <dl>
-        <div><dt>Guard</dt><dd>{guardCredentialResult.full_name}</dd></div>
-        <div><dt>Username</dt><dd>{guardCredentialResult.username}</dd></div>
-        <div><dt>Temporary password</dt><dd>{guardCredentialResult.temporary_password}</dd></div>
-        <div><dt>Expires</dt><dd>{new Date(guardCredentialResult.expires_at).toLocaleString()}</dd></div>
-      </dl>
-      <div className="guard-password-actions">
-        <button type="button" onClick={copyGuardCredentials}>
-          {guardPasswordCopied ? "Copied" : "Copy credentials"}
-        </button>
-        <button type="button" className="secondary-button" onClick={downloadGuardCredentials}>
-          Download credentials
-        </button>
-        <button type="button" className="secondary-button" onClick={() => setGuardCredentialResult(null)}>
-          Close
-        </button>
-      </div>
-    </div>
-  )}
-
-  <hr />
-
-  {[...guards]
-  .sort((a, b) =>
-    (a.full_name || "").localeCompare(b.full_name || "")
-  )
-  .map((guard, index) => (
-    <div
-  key={guard.id}
-  className="settings-item"
-  style={{ cursor: "pointer" }}
-  onClick={() => setProfileGuard(guard)}
->
-      <span>
-        {index + 1}. {guard.full_name}
-        <br />
-        <small>
-          {guard.username} · {guard.site_name || "No site"}
-        </small>
-      </span>
-
-      <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-  <strong>
-    {guard.active ? "Active" : "Inactive"}
-  </strong>
-  <span className={`guard-password-status ${guard.password_status || "unknown"}`}>
-    {guardPasswordStatusLabel(guard.password_status)}
-  </span>
-
-  {hasPermission("guards.manage") && <button
-  type="button"
-  className="secondary-button"
-  onClick={async (e) => {
-    e.stopPropagation();
-
-    try {
-      const storedUser = JSON.parse(
-        localStorage.getItem("aegis-current-user") || "null"
-      );
-
-      const sessionToken =
-        getDashboardSessionToken(storedUser);
-
-      if (!sessionToken) {
-        throw new Error("Authentication session is missing");
-      }
-
-      const response = await fetch(
-        `${API_BASE_URL}/settings/guards/${guard.id}/toggle-active`,
-        {
-          method: "PUT",
-          headers: {
-            Authorization: `Bearer ${sessionToken}`,
-          },
-        }
-      );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.message || "Failed to update guard status"
-        );
-      }
-
-      await loadGuards();
-    } catch (err) {
-      console.error("Toggle guard active error", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-      alert(err.message);
-    }
-  }}
->
-    {guard.active ? "Deactivate" : "Activate"}
-  </button>}
-</div>
-    </div>
-  ))}
-</div>
-
-<div className="settings-side-stack">
-  {hasPermission("users.view") && (
-  <div className="settings-card users-management-card">
-    <h3>Users Management</h3>
-
-    {hasPermission("users.manage") && <button
-  type="button"
-  className="secondary-button"
-  onClick={() => {
-    setNewUser({
-      full_name: "",
-      username: "",
-      email: "",
-      secondary_email: "",
-      phone: "",
-      mobile_phone: "",
-      backup_phone: "",
-      role: dashboardRoles.find((role) => role.code === "viewer")?.id || "viewer",
-      status: "active",
-    });
-
-    setNewUserError("");
-    setShowNewUserModal(true);
-  }}
->
-  + New User
-</button>}
-
-<hr />
-
-<div className="users-list">
-{loadingUsers && (
-  <p className="settings-muted-text">Loading users...</p>
-)}
-
-{usersError && (
-  <p className="settings-error-text">{usersError}</p>
-)}
-
-{!loadingUsers && !usersError && users.length === 0 && (
-  <p className="settings-muted-text">No users found.</p>
-)}
-
-{!loadingUsers &&
-  !usersError &&
-  [...users]
-    .sort((a, b) =>
-      (a.full_name || "").localeCompare(b.full_name || "")
-    )
-    .map((user, index) => (
-  <div
-  key={user.id}
-  className="settings-item"
-  style={{ cursor: "pointer" }}
-  onClick={() => loadUserDetails(user.id)}
->
-    <span>
-  {index + 1}. {user.full_name}
-  <br />
-
-  <small>
-    {user.role_name || formatUserRole(user.role_code || user.role)}
-  </small>
-
-  <br />
-
-  <small className="settings-user-username">
-    Username: {user.username}
-  </small>
-</span>
-
-    <span
-  className={
-    user.status === "active"
-      ? "status-badge active"
-      : "status-badge inactive"
-  }
->
-  {user.status === "active" ? "Active" : "Inactive"}
-</span>
-  </div>
-))}
-</div>
-</div>
-  )}
-
-  {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
-    <div className="settings-card role-management-card">
-      <div className="role-management-header">
-        <div>
-          <h3>Role Management</h3>
-          <p className="settings-muted-text">Roles organize backend-enforced permissions.</p>
-        </div>
-        {canManageRoles && (
-          <button type="button" className="secondary-button" onClick={openNewRole}>+ New Role</button>
-        )}
-      </div>
-      {roleManagementError && <p className="settings-error-text">{roleManagementError}</p>}
-      <div className="role-management-list">
-        {dashboardRoles.map((role) => (
-          <button
-            type="button"
-            className="role-management-row"
-            key={role.id}
-            disabled={!canManageRoles || role.code === "system_owner"}
-            onClick={() => {
-              setEditingRole({ ...role, permissions: role.permissions || [] });
-              setShowRoleModal(true);
-            }}
-          >
-            <span><strong>{role.name}</strong><small>{role.user_count} user(s) · {role.permissions?.length || 0} permissions</small></span>
-            <span className={`status-badge ${role.is_active ? "active" : "inactive"}`}>
-              {role.code === "system_owner" ? "Protected" : role.is_active ? "Active" : "Inactive"}
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  )}
-
-<div className="settings-card">
-  <h3>Incident Rules</h3>
-
-  <div className="settings-item">
-    <span>Timeline Reset</span>
-    <strong>2 hours</strong>
-  </div>
-
-  <div className="settings-item">
-    <span>Default Priority</span>
-    <strong>High</strong>
-  </div>
-
-  <div className="settings-item">
-    <span>AI Intake</span>
-    <strong>Enabled</strong>
-  </div>
-</div>
-
-</div>
-</div>
-
-        <div className="settings-card">
-          <h3>Guard Sessions</h3>
-
-          <div className="settings-item">
-            <span>Heartbeat</span>
-            <strong>30 sec</strong>
+          {guardActionError && <p role="alert" className="settings-error-text">{guardActionError}</p>}
           </div>
-
-          <div className="settings-item">
-            <span>Offline Timeout</span>
-            <strong>90 sec</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Auto Close</span>
-            <strong>Enabled</strong>
-          </div>
-        </div>
-
-        <div className="settings-card">
-  <h3>System Integrations</h3>
+        </SettingsDialog>
+      )}
+      {showIntegrationsModal && (
+        <SettingsDialog title="System Integrations" onClose={() => setShowIntegrationsModal(false)}>
 
   <div className="integration-status">
     <strong>Web App</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.web_app?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.web_app?.status} />
     </div>
   </div>
 
   <div className="integration-status">
     <strong>Backend API</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.backend_api?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.backend_api?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4345,10 +4386,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>SMS Gateway</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.sms_gateway?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.sms_gateway?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4369,10 +4408,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>Voice Calls</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.voice_calls?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.voice_calls?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4393,10 +4430,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>Database</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.database?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.database?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4426,53 +4461,11 @@ setShowRecipientsModal(true)
     {systemStatus?.response_time_ms || "-"} ms
   </div>
 
-</div>
-        <div className="settings-card">
-          <h3>Notifications</h3>
-
-          <div className="settings-item">
-            <span>Desktop Alerts</span>
-            <strong>Enabled</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Sound Alerts</span>
-            <strong>Enabled</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Push Notifications</span>
-            <strong>Disabled</strong>
-          </div>
-        </div>
-
-        <div className="settings-card">
-          <h3>AI Configuration</h3>
-
-          <div className="settings-item">
-  <span>Assistant</span>
-
-  <strong>
-    {systemStatus?.services?.ai_intake?.configured
-      ? "Enabled"
-      : "Disabled"}
-  </strong>
-</div>
-
-          <div className="settings-item">
-            <span>Model</span>
-            <strong>GPT-4.1-mini</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Auto Summary</span>
-            <strong>Enabled</strong>
-          </div>
-        </div>
-      </section>
+        </SettingsDialog>
+      )}
 
       {showRoleModal && editingRole && canManageRoles && (
-        <div className="modal-overlay">
+        <SettingsOverlay>
           <div className="recipients-modal role-management-modal">
             <div className="modal-header">
               <div><h3>{editingRole.id ? "Edit Role" : "Create Role"}</h3>
@@ -4513,11 +4506,11 @@ setShowRecipientsModal(true)
               <button type="button" className="primary-button" onClick={saveDashboardRole}>Save Role</button>
             </div>
           </div>
-        </div>
+        </SettingsOverlay>
       )}
 
       {showNewUserModal && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal new-user-modal">
       <div className="modal-header">
         <div>
@@ -4703,11 +4696,11 @@ setShowRecipientsModal(true)
         </button>
       </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
       {selectedUser && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal">
       <div className="modal-header user-modal-header">
   <div>
@@ -5011,11 +5004,11 @@ setShowRecipientsModal(true)
         </>
       )}
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
 {showResetPasswordConfirm && selectedUser && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal reset-password-modal">
       <div className="modal-header">
         <div>
@@ -5078,11 +5071,11 @@ setShowRecipientsModal(true)
         </button>
       </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
 {showTemporaryPasswordModal && selectedUser && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal reset-password-modal">
       <div className="modal-header">
         <div>
@@ -5150,12 +5143,12 @@ setShowRecipientsModal(true)
         </button>
       </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
       {showRecipientsModal && canViewAlerts && (
 
-<div className="modal-overlay">
+<SettingsOverlay>
 
 <div className="recipients-modal">
 
@@ -5260,12 +5253,12 @@ recipient-row-modal
 
 </div>
 
-</div>
+</SettingsOverlay>
 
 )}
 
 {editingSite && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal">
       <div className="modal-header">
         <h3>Edit Site</h3>
@@ -5332,10 +5325,10 @@ recipient-row-modal
         </button>
       </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 {profileSite && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal site-profile-modal">
       <div className="modal-header">
         <h3>Site Profile</h3>
@@ -6060,23 +6053,94 @@ recipient-row-modal
   </button>
 </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
 {profileGuard && (
-  <div className="modal-overlay">
-    <div className="recipients-modal">
-      <div className="modal-header">
-        <h3>Guard Profile</h3>
+  <SettingsDialog title="Guard Profile" className="settings-guard-profile" onClose={() => setProfileGuard(null)} actions={<>
+      <div className="settings-profile-actions">
+        <button
+  type="button"
+  onClick={saveGuardProfile}
+>
+  Save Guard Profile
+</button>
+
+{guardProfileSaveStatus && (
+  <div className="profile-save-status">
+    {guardProfileSaveStatus}
+  </div>
+)}
 
         <button
-          className="modal-close"
+  type="button"
+  onClick={() => printGuardProfile(profileGuard)}
+>
+  Print Guard Profile
+</button>
+
+        <button
+          type="button"
+          className="secondary-button"
           onClick={() => setProfileGuard(null)}
         >
-          ×
+          Cancel
         </button>
       </div>
+</>}>
+    <div className="settings-profile-status">
+      <strong>{profileGuard.active ? "Active" : "Inactive"}</strong>
+      <span className={`guard-password-status ${profileGuard.password_status || "unknown"}`}>{guardPasswordStatusLabel(profileGuard.password_status)}</span>
+  {hasPermission("guards.manage") && <button
+  type="button"
+  className="secondary-button"
+  onClick={async (e) => {
+    e.stopPropagation();
+    const guard = profileGuard;
 
+    try {
+      const storedUser = JSON.parse(
+        localStorage.getItem("aegis-current-user") || "null"
+      );
+
+      const sessionToken =
+        getDashboardSessionToken(storedUser);
+
+      if (!sessionToken) {
+        throw new Error("Authentication session is missing");
+      }
+
+      const response = await fetch(
+        `${API_BASE_URL}/settings/guards/${guard.id}/toggle-active`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${sessionToken}`,
+          },
+        }
+      );
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.message || "Failed to update guard status"
+        );
+      }
+
+      await loadGuards();
+      setProfileGuard((current) => current?.id === guard.id
+        ? { ...current, active: data.guard.active } : current);
+    } catch (err) {
+      console.error("Toggle guard active error", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
+      alert(err.message);
+    }
+  }}
+>
+    {profileGuard.active ? "Deactivate" : "Activate"}
+  </button>}
+      {guardActionError && <p role="alert" className="settings-error-text">{guardActionError}</p>}
+    </div>
       <h4>Basic Information</h4>
 
       <label className="settings-field">
@@ -6292,48 +6356,12 @@ recipient-row-modal
         />
       </label>
 
-      <div
-        style={{
-          display: "flex",
-          gap: "10px",
-          marginTop: "20px",
-          flexWrap: "wrap",
-        }}
-      >
-        <button
-  type="button"
-  onClick={saveGuardProfile}
->
-  Save Guard Profile
-</button>
 
-{guardProfileSaveStatus && (
-  <div className="profile-save-status">
-    {guardProfileSaveStatus}
-  </div>
-)}
-
-        <button
-  type="button"
-  onClick={() => printGuardProfile(profileGuard)}
->
-  Print Guard Profile
-</button>
-
-        <button
-          type="button"
-          className="secondary-button"
-          onClick={() => setProfileGuard(null)}
-        >
-          Cancel
-        </button>
-      </div>
-    </div>
-  </div>
+  </SettingsDialog>
 )}
 
 {patrolSite && (
-  <div className="modal-overlay">
+  <SettingsOverlay>
     <div className="recipients-modal">
       <div className="modal-header">
         <h3>Patrol Points V1.2</h3>
@@ -6930,11 +6958,25 @@ recipient-row-modal
   </button>
 </div>
     </div>
-  </div>
+  </SettingsOverlay>
 )}
 
     </>
   );
 }
 
-export default Settings;
+// A change of authenticated scope invalidates the whole Settings presentation.
+// Unmounted requests cannot repopulate the next tenant's forms or credentials.
+export default function Settings({ permissions = null }) {
+  const session = readDashboardSession();
+  const user = session?.user || {};
+  const scope = JSON.stringify([
+    getDashboardSessionToken(session), user.id, user.company_id,
+    user.effective_company_id, user.tenant_context_company_id,
+    user.tenant_context_active, user.tenant_context_mode,
+    user.tenant_context_can_mutate, user.role, user.role_code,
+    user.actor_company_id, user.is_system_owner, user.access_mode,
+    [...(permissions || user.permissions || [])].sort(),
+  ]);
+  return <SettingsContent key={scope} permissions={permissions} />;
+}

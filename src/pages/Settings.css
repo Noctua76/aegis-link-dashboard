@@ -353,21 +353,6 @@ font-size:13px;
   background: rgba(239,68,68,0.12);
 }
 
-.settings-users-layout {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 22px;
-  align-items: stretch;
-}
-
-.settings-side-stack {
-  display: grid;
-  grid-template-rows: 2fr 1fr;
-  gap: 22px;
-  height: 100%;
-}
-
 .users-management-card {
   max-height: 520px;
   display: flex;
@@ -1765,31 +1750,6 @@ font-size:13px;
   box-sizing: border-box;
 }
 
-@media (max-width: 768px) {
-  .settings-users-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 18px;
-    width: 100%;
-    min-width: 0;
-  }
-
-  .settings-side-stack {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto;
-    gap: 18px;
-    width: 100%;
-    min-width: 0;
-    height: auto;
-  }
-
-  .settings-users-layout > .settings-card,
-  .settings-side-stack > .settings-card {
-    width: 100%;
-    min-width: 0;
-    box-sizing: border-box;
-  }
-}
-
 /* Archived Sites — Management Dialog */
 
 .settings-card .archived-sites-trigger {
@@ -1983,3 +1943,148 @@ font-size:13px;
     flex-basis: 100%;
   }
 }
+
+/* Settings-only layout: existing dialogs and other pages retain their styles. */
+.settings-grid.settings-refined {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.settings-refined > .settings-card,
+.settings-refined .settings-column > .settings-card { min-width: 0; }
+.settings-refined .settings-card h3 { font-size: 19px; margin-bottom: 16px; }
+.settings-refined .settings-card { font-size: 14px; }
+.settings-independent-columns {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 18px;
+}
+.settings-column { display: grid; align-content: start; gap: 18px; min-width: 0; }
+.settings-refined .users-management-card { max-height: none; overflow: visible; }
+.settings-refined .settings-scroll-list {
+  max-height: 340px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #475569 transparent;
+  scrollbar-gutter: stable;
+  padding-right: 8px;
+}
+.settings-refined .settings-sites-list { max-height: 360px; }
+.settings-refined .role-management-list { max-height: 300px; }
+.settings-refined .settings-item { gap: 12px; align-items: center; }
+.settings-refined .settings-item > * { min-width: 0; overflow-wrap: anywhere; }
+.settings-refined .settings-card > button:not(.archived-sites-trigger),
+.settings-refined .settings-section-heading > button,
+.settings-refined .role-management-header > button {
+  width: auto;
+  min-height: 38px;
+  padding: 8px 14px;
+  margin-top: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.settings-list-toolbar { display: grid; gap: 8px; margin: 16px 0 12px; }
+.settings-list-toolbar label { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-weight: 500; }
+.settings-list-toolbar label span { font-size: 12px; color: #94a3b8; font-weight: 400; }
+.settings-refined .settings-list-toolbar input { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; height: 40px; }
+.settings-section-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.settings-refined .settings-section-heading h3 { margin: 0; }
+.settings-refined .role-management-row { margin: 0; padding: 10px 12px; min-height: 58px; font-size: 14px; }
+.settings-refined .role-management-row small { font-size: 12px; }
+.settings-service-status { color: #94a3b8; font-size: 13px; font-weight: 500; }
+.settings-service-status[data-status="operational"] { color: #4ade80; }
+.settings-service-status[data-status="degraded"] { color: #fbbf24; }
+.settings-service-status[data-status="offline"] { color: #f87171; }
+.settings-ux-dialog {
+  box-sizing: border-box;
+  width: min(760px, calc(100vw - 32px));
+  max-height: 90vh;
+  max-height: 90dvh;
+  margin: auto;
+  padding: 0;
+  color: #e2e8f0;
+  background: #181e29;
+  border: 1px solid #374151;
+  border-radius: 16px;
+  box-shadow: 0 24px 80px rgb(0 0 0 / 45%);
+}
+.settings-ux-dialog[open] { display: flex; flex-direction: column; }
+.settings-ux-dialog::backdrop { background: rgb(0 0 0 / 72%); backdrop-filter: blur(4px); }
+.settings-ux-dialog-header,
+.settings-ux-dialog-footer { display: flex; align-items: center; gap: 12px; padding: 16px 24px; flex-shrink: 0; }
+.settings-ux-dialog-header { justify-content: space-between; border-bottom: 1px solid #303743; }
+.settings-ux-dialog-header h3 { margin: 0; font-size: 20px; font-weight: 600; }
+.settings-ux-dialog-header > button { background: transparent; font-size: 26px; color: #cbd5e1; border: 0; min-width: 40px; min-height: 40px; cursor: pointer; }
+.settings-ux-dialog-body { padding: 20px 24px; overflow-y: auto; min-height: 0; overscroll-behavior: contain; scrollbar-width: thin; }
+.settings-ux-dialog-footer { justify-content: flex-end; border-top: 1px solid #303743; }
+.settings-ux-dialog button:not(.settings-password-toggle):not(.modal-close) { min-height: 40px; padding: 8px 14px; border-radius: 8px; border: 1px solid #374151; background: #172554; color: #e2e8f0; cursor: pointer; }
+.settings-ux-dialog button:disabled { opacity: .5; cursor: not-allowed; }
+.settings-ux-dialog-body .integration-status { color: #e2e8f0; border-bottom: 1px solid #303743; }
+.settings-ux-dialog-body input,
+.settings-ux-dialog-body select,
+.settings-ux-dialog-body textarea { box-sizing: border-box; width: 100%; min-width: 0; padding: 10px 12px; background: #111827; color: #e2e8f0; border: 1px solid #374151; border-radius: 8px; font: inherit; }
+.settings-new-guard-fields { display: grid; gap: 12px; }
+.settings-new-guard-fields .settings-password-row { margin: 0; }
+.settings-profile-status { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #303743; }
+.settings-ux-dialog :focus-visible,
+.settings-refined :focus-visible { outline: 2px solid #60a5fa; outline-offset: 3px; }
+.settings-ux-dialog-body { overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .settings-grid.settings-refined,
+  .settings-independent-columns { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .settings-refined .settings-card { padding: 16px; }
+  .settings-refined .settings-card > button:not(.archived-sites-trigger),
+  .settings-refined .settings-section-heading > button,
+  .settings-ux-dialog button { min-height: 44px; }
+  .settings-section-heading { flex-wrap: wrap; }
+  .settings-ux-dialog-header,
+  .settings-ux-dialog-footer { padding: 12px 16px; }
+  .settings-ux-dialog-body { padding: 16px; }
+  .settings-refined .role-management-header { flex-wrap: wrap; }
+}
+.settings-refined > .settings-card > input,
+.settings-refined .settings-list-toolbar input {
+  box-sizing: border-box;
+  background: #111827;
+  color: #e2e8f0;
+  border: 1px solid #374151;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: 40px;
+  font: inherit;
+}
+.settings-refined > .settings-card > input { width: 100%; margin-bottom: 10px; }
+.settings-refined .users-management-card > button { align-self: flex-start; }
+.settings-refined .settings-card > hr { border: 0; border-top: 1px solid #303743; margin: 16px 0; width: 100%; }
+.settings-ux-dialog-footer > div { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; }
+.settings-ux-dialog-footer { flex-wrap: wrap; }
+@media (max-width: 600px) {
+  .settings-ux-dialog-footer { gap: 8px; }
+  .settings-ux-dialog-footer > div { gap: 8px; }
+}
+.settings-ux-dialog { text-align: left; font-size: 14px; }
+.settings-ux-dialog .settings-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  width: auto;
+  min-width: 50px;
+  margin: 0;
+  padding: 6px 8px;
+  transform: translateY(-50%);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #93c5fd;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.settings-service-status[data-status="unknown"] { color: #94a3b8; }
+.settings-service-status[data-status="not_configured"] { color: #cbd5e1; }
+.settings-integration-status-line { font-size: 13px; color: #9ca3af; }
