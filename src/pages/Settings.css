@@ -2088,3 +2088,19 @@ font-size:13px;
 .settings-service-status[data-status="unknown"] { color: #94a3b8; }
 .settings-service-status[data-status="not_configured"] { color: #cbd5e1; }
 .settings-integration-status-line { font-size: 13px; color: #9ca3af; }
+
+/* Stage 1 operational information; existing Settings layout and controls retained. */
+.settings-operational-card h4 { font-size: 14px; color: #94a3b8; margin: 16px 0 4px; }
+.operational-setting-status { font-size: 13px; font-weight: 500; color: #94a3b8; overflow-wrap: anywhere; }
+.operational-setting-status[data-tone="positive"] { color: #4ade80; }
+.operational-setting-status[data-tone="limited"] { color: #fbbf24; }
+.operational-setting-status[data-tone="failure"] { color: #f87171; }
+.settings-operational-card .settings-muted-text { margin-top: 12px; font-size: 12px; }
+.settings-ux-dialog .settings-item { gap: 16px; align-items: center; }
+.settings-ux-dialog .settings-item > * { min-width: 0; overflow-wrap: anywhere; }
+.settings-operational-card .settings-ux-dialog button { width: auto; margin: 0; }
+.operational-setting-status[data-tone="positive"] { color: #4ade80; }
+.operational-setting-status[data-tone="limited"] { color: #fbbf24; }
+.operational-setting-status[data-tone="failure"] { color: #f87171; }
+.operational-setting-status[data-tone="neutral"] { color: #94a3b8; }
+.operational-setting-status { font-size: 13px; font-weight: 500; text-align: right; }
