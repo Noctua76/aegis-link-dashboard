@@ -1,5 +1,5 @@
 import { useLayoutEffect, useId, useRef } from "react";
-import { containSettingsFocus } from "../utils/settingsModalFocus";
+import { containSettingsFocus, mountSettingsModal } from "../utils/settingsModalFocus";
 
 // Native modal supplies focus containment, Escape dismissal and focus restoration.
 // Children own their state; closing presentation never clears credentials.
@@ -10,9 +10,10 @@ export default function SettingsDialog({ title, children, onClose, actions, clas
     const dialog = ref.current;
     const opener = document.activeElement;
     dialog.showModal();
+    const unmount = mountSettingsModal(dialog, opener);
     return () => {
       if (dialog.open) dialog.close();
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      unmount();
     };
   }, []);
   return (

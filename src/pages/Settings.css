@@ -1995,7 +1995,7 @@ font-size:13px;
 .settings-refined .role-management-row { margin: 0; padding: 10px 12px; min-height: 58px; font-size: 14px; }
 .settings-refined .role-management-row small { font-size: 12px; }
 .settings-service-status { color: #94a3b8; font-size: 13px; font-weight: 500; }
-.settings-service-status[data-status="online"] { color: #4ade80; }
+.settings-service-status[data-status="operational"] { color: #4ade80; }
 .settings-service-status[data-status="degraded"] { color: #fbbf24; }
 .settings-service-status[data-status="offline"] { color: #f87171; }
 .settings-ux-dialog {
@@ -2084,3 +2084,7 @@ font-size:13px;
   font-size: 12px;
   cursor: pointer;
 }
+
+.settings-service-status[data-status="unknown"] { color: #94a3b8; }
+.settings-service-status[data-status="not_configured"] { color: #cbd5e1; }
+.settings-integration-status-line { font-size: 13px; color: #9ca3af; }

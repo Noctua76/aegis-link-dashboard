@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from "react";
+import SystemIntegrationStatus from "../components/SystemIntegrationStatus";
 import SettingsOverlay from "../components/SettingsOverlay";
 import SettingsDialog from "../components/SettingsDialog";
 import SiteIncidentQuestionnaire from "../components/SiteIncidentQuestionnaire";
@@ -59,7 +60,7 @@ const guardPasswordStatusLabel = (status) => ({
   temporary_expired: "Temporary password expired",
 }[status] || "Password status unknown");
 
-function Settings({ permissions = null }) {
+function SettingsContent({ permissions = null }) {
   const storedCurrentUser = readDashboardSession();
 
 const isSystemOwner =
@@ -2879,7 +2880,7 @@ const cancelManualPatrol = async (item) => {
 )}
 
 {showTemporaryAccessModal && (
-  <SettingsOverlay>
+  <SettingsOverlay onClick={() => setShowTemporaryAccessModal(false)}>
     <div
       className="recipients-modal temporary-access-modal"
       role="dialog"
@@ -3363,7 +3364,7 @@ setShowRecipientsModal(true)
   </div>
 
   {showTestAlertHistoryModal && (
-    <SettingsOverlay>
+    <SettingsOverlay onMouseDown={() => setShowTestAlertHistoryModal(false)}>
       <div
         className="test-alert-history-modal"
         role="dialog"
@@ -4135,7 +4136,7 @@ setShowRecipientsModal(true)
   </div>
   <div className="settings-integration-summary">
     {[["web_app", "Web App"], ["backend_api", "Backend API"], ["sms_gateway", "SMS Gateway"], ["voice_calls", "Voice Calls"], ["database", "Database"]].map(([key, label]) => (
-      <div className="settings-item" key={key}><span>{label}</span><strong className="settings-service-status" data-status={systemStatus?.services?.[key]?.status || "loading"}>{systemStatus?.services?.[key]?.status || "Loading"}</strong></div>
+      <div className="settings-item" key={key}><span>{label}</span><SystemIntegrationStatus status={systemStatus?.services?.[key]?.status} /></div>
     ))}
   </div>
 </div>
@@ -4365,20 +4366,16 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>Web App</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.web_app?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.web_app?.status} />
     </div>
   </div>
 
   <div className="integration-status">
     <strong>Backend API</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.backend_api?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.backend_api?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4389,10 +4386,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>SMS Gateway</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.sms_gateway?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.sms_gateway?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4413,10 +4408,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>Voice Calls</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.voice_calls?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.voice_calls?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -4437,10 +4430,8 @@ setShowRecipientsModal(true)
   <div className="integration-status">
     <strong>Database</strong>
 
-    <div style={{ fontSize: "13px", color: "#9ca3af" }}>
-      Status:
-      {" "}
-      {systemStatus?.services?.database?.status || "Loading"}
+    <div className="settings-integration-status-line">
+      Status: <SystemIntegrationStatus status={systemStatus?.services?.database?.status} />
     </div>
 
     <div style={{ fontSize: "12px", color: "#6b7280" }}>
@@ -6974,4 +6965,18 @@ recipient-row-modal
   );
 }
 
-export default Settings;
+// A change of authenticated scope invalidates the whole Settings presentation.
+// Unmounted requests cannot repopulate the next tenant's forms or credentials.
+export default function Settings({ permissions = null }) {
+  const session = readDashboardSession();
+  const user = session?.user || {};
+  const scope = JSON.stringify([
+    getDashboardSessionToken(session), user.id, user.company_id,
+    user.effective_company_id, user.tenant_context_company_id,
+    user.tenant_context_active, user.tenant_context_mode,
+    user.tenant_context_can_mutate, user.role, user.role_code,
+    user.actor_company_id, user.is_system_owner, user.access_mode,
+    [...(permissions || user.permissions || [])].sort(),
+  ]);
+  return <SettingsContent key={scope} permissions={permissions} />;
+}
