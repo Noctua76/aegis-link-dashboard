@@ -88,7 +88,15 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await click('+ New Guard');await input('input[name="new_guard_full_name"]','Synthetic New Guard');await input('input[name="new_guard_username"]','synthetic.new');await input('input[name="new_guard_phone"]','+000000000');await input('input[name="new_guard_temporary_password"]','Synthetic-Only-Pass!42');await page.select('dialog[open] select','trial');await click('Add Guard');await page.waitForSelector('.guard-credentials-panel');await page.waitForSelector('dialog.settings-ux-dialog[open]',{hidden:true});
   const created=calls.find(c=>c.path==='/settings/guards'&&c.method==='POST');assert.deepEqual(created.body,{full_name:'Synthetic New Guard',username:'synthetic.new',phone:'+000000000',password:'Synthetic-Only-Pass!42',site_id:null,assignment_status:'trial'});assert.equal(created.authorization,'Bearer SYNTHETIC-NOT-A-CREDENTIAL');
   await click('+ New Guard');await page.keyboard.press('Escape');assert.ok(await page.$('.guard-credentials-panel'),'Creation dialog dismissal must not clear one-time credentials');
-  assert.ok(await page.$('.guard-credentials-panel button'));await click('Download credentials');
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.syntheticClipboard=text;}}});
+    const original=URL.createObjectURL.bind(URL);window.syntheticDownloads=[];
+    URL.createObjectURL=blob=>{window.syntheticDownloads.push(blob);return original(blob);};
+  });
+  await click('Copy credentials');assert.equal(await page.evaluate(()=>window.syntheticClipboard),'Username: synthetic.new\nTemporary password: Synthetic-Only-Pass!42');
+  await click('Download credentials');const downloaded=await page.evaluate(()=>window.syntheticDownloads.at(-1).text());
+  assert.ok(downloaded.includes('Username: synthetic.new')&&downloaded.includes('Temporary password: Synthetic-Only-Pass!42'));
+
   await page.click('.settings-guards-list .settings-item');await page.waitForSelector('dialog.settings-guard-profile[open]');assert.equal(await page.$('.settings-guards-list button'),null,'Activation moved out of list');
   await click('Deactivate');await page.waitForFunction(()=>document.querySelector('dialog.settings-guard-profile').textContent.includes('Activate'));assert.equal(guardActive,false);
   failToggle=true;await click('Activate');await new Promise(r=>setTimeout(r,100));assert.ok(dialogs.includes('Synthetic permission failure'));assert.equal(guardActive,false);
