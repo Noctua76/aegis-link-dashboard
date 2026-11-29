@@ -21,7 +21,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
  let browser;const calls=[],external=[],errors=[],dialogs=[];let origin;let guardActive=true,failToggle=false;
  try{
   await server.listen();origin=`http://127.0.0.1:${server.httpServer.address().port}`;
-  browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||puppeteer.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);
+  browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);
   await page.setRequestInterception(true);page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>{dialogs.push(d.message());d.accept();});
   page.on('request',async r=>{
