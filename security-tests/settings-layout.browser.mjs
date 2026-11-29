@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
-import {mkdir} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {createServer} from 'vite';
 const require=createRequire(import.meta.url);
 const puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
@@ -17,7 +19,8 @@ const roles=records.map(r=>({id:r.id,code:r.id===1?'system_owner':`synthetic_${r
 test('Settings synthetic browser acceptance: layout, modals, permissions and unchanged transports', {timeout:120000}, async()=>{
  const entry=`import React from 'react';import{createRoot}from'react-dom/client';import Settings from '/src/pages/Settings.jsx';import '/src/index.css';import '/src/App.css';
  window.syntheticRender=(allowed=${JSON.stringify(permissions)},owner=true)=>{localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-NOT-A-CREDENTIAL',user:{role:owner?'system_owner':'supervisor',company_id:1,permissions:allowed}}));root.render(React.createElement(Settings,{key:JSON.stringify(allowed)+owner,permissions:allowed}));};const root=createRoot(document.getElementById('root'));window.syntheticRender();`;
- const server=await createServer({root:process.env.AEGIS_SETTINGS_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'settings-synthetic',resolveId(id){if(id==='/__settings-entry.jsx')return id;},load(id){if(id==='/__settings-entry.jsx')return entry;},configureServer(s){s.middlewares.use('/__settings',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__settings',`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101010;color:#eee;font-family:Arial,sans-serif}#root{padding:24px;max-width:1440px;margin:auto;box-sizing:border-box}</style></head><body><main id="root"></main><script type="module" src="/__settings-entry.jsx"></script></body></html>`));});}}]});
+ const cacheDir=await mkdtemp(join(tmpdir(),'aegis-settings-vite-'));
+ const server=await createServer({cacheDir,root:process.env.AEGIS_SETTINGS_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'settings-synthetic',resolveId(id){if(id==='/__settings-entry.jsx')return id;},load(id){if(id==='/__settings-entry.jsx')return entry;},configureServer(s){s.middlewares.use('/__settings',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__settings',`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101010;color:#eee;font-family:Arial,sans-serif}#root{padding:24px;max-width:1440px;margin:auto;box-sizing:border-box}</style></head><body><main id="root"></main><script type="module" src="/__settings-entry.jsx"></script></body></html>`));});}}]});
  let browser;const calls=[],external=[],errors=[],dialogs=[];let origin;let guardActive=true,failToggle=false;
  try{
   await server.listen();origin=`http://127.0.0.1:${server.httpServer.address().port}`;
@@ -108,5 +111,5 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await page.waitForFunction(()=>!document.body.textContent.includes('Users Management'));
   assert.ok(await page.evaluate(()=>{const cards=[...document.querySelectorAll('.settings-refined > .settings-card')];return cards.length===2&&Math.abs(cards[0].getBoundingClientRect().top-cards[1].getBoundingClientRect().top)<2;}),'Missing permission cards leave no placeholder');
   assert.deepEqual(external,[]);assert.deepEqual(errors,[]);
- }finally{await browser?.close();await server.close();}
+ }finally{await browser?.close();await server.close();await rm(cacheDir,{recursive:true,force:true});}
 });
