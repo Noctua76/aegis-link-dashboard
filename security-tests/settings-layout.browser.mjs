@@ -22,7 +22,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
  const cacheDir=await mkdtemp(join(tmpdir(),'aegis-settings-vite-'));
  const server=await createServer({cacheDir,root:process.env.AEGIS_SETTINGS_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'settings-synthetic',resolveId(id){if(id==='/__settings-entry.jsx')return id;},load(id){if(id==='/__settings-entry.jsx')return entry;},configureServer(s){s.middlewares.use('/__settings',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__settings',`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101010;color:#eee;font-family:Arial,sans-serif}#root{padding:24px;max-width:1440px;margin:auto;box-sizing:border-box}</style></head><body><main id="root"></main><script type="module" src="/__settings-entry.jsx"></script></body></html>`));});}}]});
  const checks=[];const record=name=>checks.push(name);
- let browser;const calls=[],external=[],errors=[],dialogs=[],responses=[];let origin;let configMode='ok',configCompanyMismatch=false,holdConfig=false,releaseConfig;let guardActive=true,failToggle=false,failGuard=false,delayReset=false,failReset=false,delayCreate=false,failCreate=false,releaseReset,releaseCreate;
+ let browser;const calls=[],external=[],errors=[],dialogs=[],responses=[];let origin;let historyMode='verified',historyVerification='current';let configMode='ok',configCompanyMismatch=false,holdConfig=false,releaseConfig;let guardActive=true,failToggle=false,failGuard=false,delayReset=false,failReset=false,delayCreate=false,failCreate=false,releaseReset,releaseCreate;
  try{
   await server.listen();origin=`http://127.0.0.1:${server.httpServer.address().port}`;
   browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);
@@ -43,6 +43,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
      else data={status:'ok',contract_version:1,scope:'tenant',company_id:configCompanyMismatch?999:company,
        incident_rules:{activeToInProgressMinutes:2,resolvedTimelineVisibilityHours:2,defaultPanicPriority:'High',management:'protected_read_only'},
        notifications:{dashboard:{in_app:{implemented:true},desktop:{implemented:false},sound:{implemented:false}},guard:{push:{implemented:true},patrol_reminders:{implemented:true,reminder_minutes_before:15,scan_open_minutes_before:5}}},
+       notification_history:{status:historyMode==='unavailable'?'unavailable':'available',verification:{status:historyVerification},parameters:Object.fromEntries([['dashboard.in_app_alerts',true,'authenticated-polling-v1'],['dashboard.desktop_notifications',false,'not-implemented'],['dashboard.sound_alerts',false,'not-implemented'],['guard.patrol_reminders',true,'backend-patrol-push-v1'],['guard.patrol_reminder_minutes',15,'minutes-before-schedule'],['guard.patrol_scan_open_minutes',5,'minutes-before-schedule']].map(([id,value,revision])=>[id,{status:'verified_change',parameter_id:id,current:{value,behavior_revision:revision},source_repository:id.startsWith('dashboard.')?'Noctua76/aegis-link-dashboard':'Noctua76/noctua-panic-backend',commit_sha:'a'.repeat(40),release_reference:{deployment_id:123},time_basis:'successful_deployment_observed_at',last_changed_at:'2026-11-30T00:00:00Z',changed_by:id.startsWith('dashboard.')?'GitHub Pages deployment automation':'Railway deployment automation',status_publisher:{id:id.startsWith('dashboard.')?41898282:68434857,login:id.startsWith('dashboard.')?'github-actions[bot]':'railway-app[bot]'},actor_type:'deployment_automation',actor_verified:historyMode==='verified'}]))},
        ai:{provider:'OpenAI',api_configured:configMode!=='missing',model:'gpt-4.1-mini',intake:'limited',auto_summary:'not_integrated',operational_status:'unknown'}};
    }
    else if(url.pathname==='/settings/sites')data.sites=sites;
@@ -70,17 +71,25 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
    await r.respond({status,headers,contentType:'application/json',body:JSON.stringify(data)});responses.push({path:url.pathname,method:r.method()});
   });
   const click=async text=>{
-    const handle=await page.evaluateHandle(text=>{
+    // Native Locator reacquires after a tenant rerender and waits for stable layout.
+    // JSON string encoding keeps the synthetic button label a literal, not script input.
+    const locate=new Function(`
       const layer=document.querySelector('dialog.settings-ux-dialog[open]')||document.querySelector('.modal-overlay[aria-modal="true"]');
-      return [...(layer||document).querySelectorAll('button')].find(b=>b.textContent.trim()===text&&b.getClientRects().length&&!b.closest('[inert]'));
-    },text);
-    const element=handle.asElement();assert.ok(element,`Missing button: ${text}`);await element.click();await handle.dispose();
+      return [...(layer||document).querySelectorAll('button')].find(b=>b.textContent.trim()===${JSON.stringify(text)}&&b.getClientRects().length&&!b.closest('[inert]'));
+    `);
+    try { await page.locator(locate).setTimeout(10000).click(); }
+    catch(error) { throw new Error(`Active button ${text}: ${error.message}`); }
   };
   const until=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error('Synthetic transport stage not reached');};
   const input=async(selector,value)=>page.$eval(selector,(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);
   await page.setViewport({width:1440,height:1000});await page.goto(origin+'/__settings');await page.waitForFunction(()=>document.body.textContent.includes('Synthetic Person 40'),{timeout:10000}).catch(async e=>{throw new Error(JSON.stringify({error:e.message,errors,calls,external,text:(await page.$eval('body',e=>e.innerText)).slice(0,1500)}));});
   if(output){await mkdir(output,{recursive:true});await page.screenshot({path:`${output}/${baseline?'before':'after'}-desktop.png`,fullPage:true});await page.setViewport({width:390,height:844});await page.screenshot({path:`${output}/${baseline?'before':'after'}-mobile.png`,fullPage:true});}
-  if(baseline){assert.deepEqual(errors,[]);return;}
+  if(baseline){
+    await page.click('[aria-label="View notification details"]');await page.waitForSelector('dialog[open]');
+    for(const width of [1440,390]){await page.setViewport({width,height:844});if(output)await page.screenshot({path:`${output}/before-notification-details-${width}.png`});}
+    assert.deepEqual(errors,[]);return;
+  }
+  // Stage 1.1: provenance stays only in details, with explicit publisher role and Unknown fallback.
   // Stage 1: accurate read-only configuration, existing tenant telemetry, no new mechanisms.
   await page.waitForFunction(()=>document.querySelector('[data-section="ai"]')?.textContent.includes('Not integrated'));
   const sectionText=section=>page.$eval(`[data-section="${section}"]`,e=>e.textContent);
@@ -91,16 +100,40 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await page.click('[aria-label="View notification details"]');await page.waitForSelector('dialog[open]');
   assert.ok(await page.evaluate(()=>{const text=document.querySelector('dialog[open]').textContent;return text.includes('VAPID Configuration')&&text.includes('Last failure')&&text.includes('15 minutes')&&text.includes('5 minutes')&&text.includes('Provider acceptance is not confirmed receipt');}));
   assert.equal(await page.$eval('dialog[open] .operational-setting-status[data-tone="limited"]',e=>e.textContent),'Degraded');
+  assert.equal(await page.$$eval('dialog[open] [data-parameter-id]',es=>es.length),6);
+  assert.ok(await page.$eval('dialog[open]',e=>e.textContent.includes('Last changed:')&&e.textContent.includes('Changed by: GitHub Pages deployment automation')));
+  assert.equal(await page.$$eval('[data-section="notifications"] > .notification-change-metadata',es=>es.length),0);
+  for(const width of [1440,390]){await page.setViewport({width,height:844});if(output)await page.screenshot({path:`${output}/after-notification-details-${width}.png`});
+    await page.$eval('dialog[open] .settings-ux-dialog-body',e=>{e.scrollTop=e.scrollHeight;});
+    assert.ok(await page.$eval('dialog[open] [data-parameter-id="guard.patrol_scan_open_minutes"]',e=>{const r=e.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}));
+    if(output)await page.screenshot({path:`${output}/after-notification-details-bottom-${width}.png`});
+    await page.$eval('dialog[open] .settings-ux-dialog-body',e=>{e.scrollTop=0;});
+  }
+
   for(const width of [1440,390,320]){await page.setViewport({width,height:844});assert.ok(await page.$eval('dialog[open]',e=>{const r=e.getBoundingClientRect(),f=e.querySelector('.settings-ux-dialog-footer').getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&f.bottom<=innerHeight&&e.scrollWidth<=e.clientWidth+1;}));}
   await page.keyboard.press('Escape');
-  configMode='missing';await page.evaluate(()=>window.syntheticRender(undefined,true,2));
+  for(const verification of ['unavailable','pending']) {
+    historyVerification=verification;await page.evaluate(company=>window.syntheticRender(undefined,true,company),verification==='unavailable'?2:1);
+    await page.waitForFunction(v=>document.querySelector('[data-section="notifications"]')&&document.querySelector('[data-section="rules"]').textContent.includes('2 hours'),{},verification);
+    await page.locator('[aria-label="View notification details"]').click();
+    await page.waitForSelector(`dialog[open] [data-history-verification="${verification}"]`);
+    assert.ok(await page.$$eval('dialog[open] [data-parameter-id]',es=>es.every(e=>!e.textContent.includes('Last changed: Unknown'))));
+    assert.ok(await page.$eval('dialog[open]',e=>e.textContent.includes('last confirmed changes retained')));
+    for(const width of [1440,390]){await page.setViewport({width,height:844});if(output)await page.screenshot({path:`${output}/durability-${verification}-${width}.png`});}
+    await page.keyboard.press('Escape');
+  }
+  record('Durable history: last confirmed dates/actors retained with distinct unavailable/pending verification, desktop/mobile');
+  historyVerification='current';
+  historyMode='unavailable';configMode='missing';await page.evaluate(()=>window.syntheticRender(undefined,true,2));
   await page.waitForFunction(()=>document.querySelector('[data-section="ai"]').textContent.includes('Not configured'));
   await page.click('[aria-label="View notification details"]');await page.waitForSelector('dialog[open]');
+  assert.ok(await page.$$eval('dialog[open] [data-parameter-id]',es=>es.every(e=>e.textContent.includes('Last changed: Unknown')&&e.textContent.includes('Changed by: Unknown'))));
+  if(output)await page.screenshot({path:`${output}/after-notification-history-unavailable.png`});
   assert.ok(!await page.evaluate(()=>document.querySelector('dialog[open]').textContent.includes('Degraded')),'Previous tenant push evidence is absent');await page.keyboard.press('Escape');
   configMode='unavailable';await page.evaluate(()=>window.syntheticRender(undefined,true,1));
   await page.waitForFunction(()=>document.querySelector('[data-section="rules"]').textContent.includes('Unavailable'));
   assert.ok(!(await sectionText('ai')).includes('Configured'),'Unavailable old backend cannot produce positive configuration');
-  configMode='ok';configCompanyMismatch=true;await page.evaluate(()=>window.syntheticRender(undefined,true,2));
+  historyMode='verified';configMode='ok';configCompanyMismatch=true;await page.evaluate(()=>window.syntheticRender(undefined,true,2));
   await page.waitForFunction(()=>document.querySelector('[data-section="rules"]').textContent.includes('Unavailable'));
   configCompanyMismatch=false;holdConfig=true;releaseConfig=undefined;await page.evaluate(()=>window.syntheticRender(undefined,true,1));
   await until(()=>releaseConfig);assert.ok((await sectionText('rules')).includes('Loading'));
@@ -108,6 +141,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await page.waitForFunction(()=>document.querySelector('[data-section="rules"]').textContent.includes('2 hours'));
   await page.evaluate(()=>window.syntheticRender(undefined,true,1));await page.waitForFunction(()=>document.querySelector('[data-section="rules"]').textContent.includes('2 hours'));
   await page.setViewport({width:1440,height:1000});
+  record('Stage 1.1 traceability: six details-only metadata blocks, verified mechanism, missing history Unknown, desktop/mobile modal scrolling');
   record('Stage 1 config/telemetry: actual rules, no false enabled badges, notifications modal desktop/mobile, missing key, unavailable/old backend, cross-tenant mismatch and delayed responses');
   // Every bounded list has all records and can reach its end.
   for(const selector of ['.settings-sites-list','.settings-guards-list','.users-list','.role-management-list']){

@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "parameters": {
+    "dashboard.in_app_alerts": {
+      "value": true,
+      "behavior_revision": "authenticated-polling-v1"
+    },
+    "dashboard.desktop_notifications": {
+      "value": false,
+      "behavior_revision": "not-implemented"
+    },
+    "dashboard.sound_alerts": {
+      "value": false,
+      "behavior_revision": "not-implemented"
+    }
+  }
+}

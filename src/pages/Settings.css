@@ -2104,3 +2104,5 @@ font-size:13px;
 .operational-setting-status[data-tone="failure"] { color: #f87171; }
 .operational-setting-status[data-tone="neutral"] { color: #94a3b8; }
 .operational-setting-status { font-size: 13px; font-weight: 500; text-align: right; }
+
+.notification-change-metadata { display: grid; gap: 3px; padding: 0 0 10px; margin-top: -3px; color: #94a3b8; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
