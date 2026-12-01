@@ -30,6 +30,9 @@
       }
     }
   ],
-  "reconciliation": null,
-  "digest": "b649abe32d346806ccbad3a08620e608b90c1d8cab63898dad3d400298f6231a"
+  "reconciliation": {
+    "completed_at": "2026-12-01T20:58:18.311Z",
+    "deployment_count": 530
+  },
+  "digest": "a50df6d119aee6cbd4c54b27b396c17d9a6705c218729c70bcf50516d39fa8e1"
 }
