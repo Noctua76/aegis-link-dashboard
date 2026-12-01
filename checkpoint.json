@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "source_repository": "Noctua76/aegis-link-dashboard",
+  "seed_sha": "06bf370323e3309d644cf2b87ee3c8c264b63970",
+  "receipts": [
+    {
+      "id": 23643263735,
+      "deployment_id": 8208332205,
+      "sha": "cfa3d4c57b0b6ac377c80eee602b9aa1a2bcd898",
+      "at": "2026-12-01T20:56:19Z",
+      "environment": "github-pages",
+      "status_actor_id": 217035723,
+      "status_actor_login": "Noctua76",
+      "snapshot": {
+        "version": 1,
+        "parameters": {
+          "dashboard.in_app_alerts": {
+            "value": true,
+            "behavior_revision": "authenticated-polling-v1"
+          },
+          "dashboard.desktop_notifications": {
+            "value": false,
+            "behavior_revision": "not-implemented"
+          },
+          "dashboard.sound_alerts": {
+            "value": false,
+            "behavior_revision": "not-implemented"
+          }
+        }
+      }
+    }
+  ],
+  "reconciliation": null,
+  "digest": "b649abe32d346806ccbad3a08620e608b90c1d8cab63898dad3d400298f6231a"
+}
