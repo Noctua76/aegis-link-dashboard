@@ -40,6 +40,7 @@ export default function OperationalSettings({ section, session, configState, can
     {details && <SettingsDialog title="Notification Details" onClose={() => setDetails(false)}>
       {notificationRows(true)}
       <p className="settings-muted-text">Implemented describes available code, not current permission, configuration or confirmed delivery. Dashboard in-app panels use authenticated polling and follow permissions.</p>
+      <p className="settings-muted-text" data-history-verification={data?.notification_history?.verification?.status || 'unknown'}>History verification: {data?.notification_history?.verification?.status === 'current' ? 'Checkpoint retrieved' : data?.notification_history?.verification?.status === 'pending' ? 'Checking latest checkpoint; last confirmed changes retained' : 'Latest checkpoint unavailable; last confirmed changes retained'}. This does not change the last confirmed change date.</p>
       <p className="settings-muted-text">Change times use Europe/Athens. Missing historical evidence remains Unknown. Commit authors and status publishers are not assumed to be change actors.</p>
       <h4>Guard Push Evidence</h4>
       <Row label="VAPID Configuration" value={push.configured} />

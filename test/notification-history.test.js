@@ -10,3 +10,10 @@ test('modal provenance is explicit, current-value bound and conservative for abs
  assert.equal(notificationChangeDetails(h({...e,actor_verified:false}),id,true).changedBy,'Unknown');
  assert.equal(notificationChangeDetails(h({...e,changed_by:'<script>alert(1)</script>'}),id,true).changedBy,'Unknown');
 });
+
+test('temporarily unavailable or pending verification retains previously confirmed change independently',()=>{
+ for(const status of ['pending','unavailable','current']) {
+  const history={...h(e),verification:{status,reason:'synthetic API outage'}};
+  assert.deepEqual(notificationChangeDetails(history,id,true),notificationChangeDetails(h(e),id,true));
+ }
+});
