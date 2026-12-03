@@ -2057,3 +2057,28 @@
 .tenant-context-modal textarea { min-height: 95px; padding: 10px; border: 1px solid #6b7280; border-radius: 8px; background: #030712; color: white; }
 .tenant-context-modal footer { display: flex; justify-content: flex-end; gap: 10px; }
 @media (max-width: 700px) { .tenant-context-banner { align-items: stretch; } .tenant-context-actions { width: 100%; } .tenant-context-actions button { flex: 1; } }
+
+/* Persistent incident attention: selection and operational attention are independent. */
+.incident-attention-indicator { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.incident-attention-count { display: inline-flex; justify-content: center; align-items: center; min-width: 22px; min-height: 22px; padding: 1px 6px; border-radius: 999px; background: rgba(148,163,184,.18); color: inherit; font-size: 12px; font-weight: 750; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.incident-attention-stale { color: #fbbf24; font-weight: 800; }
+.incident-attention-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.sidebar-item.incident-attention-active { color: #fecaca; background: rgba(239,68,68,.16); border-left-color: #ef4444; animation: incidentAttentionRed 1.4s ease-in-out infinite; }
+.sidebar-item.incident-attention-progress { color: #fed7aa; background: rgba(249,115,22,.12); border-left-color: #fb923c; animation: incidentAttentionAmber 2.4s ease-in-out infinite; }
+.sidebar-item.incident-attention-active .incident-attention-count { background: #991b1b; color: #fff; }
+.sidebar-item.incident-attention-progress .incident-attention-count { background: #9a3412; color: #fff; }
+.progress-alert-button { color: #fed7aa; background: rgba(249,115,22,.14); border-color: #fb923c; animation: incidentAttentionAmber 2.4s ease-in-out infinite; }
+.filter-button.active-filter.active-alert-button, .filter-button.active-filter.progress-alert-button { outline: 2px solid currentColor; outline-offset: 3px; }
+.sidebar-item.incident-attention-active.active, .sidebar-item.incident-attention-progress.active { font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+.sidebar-item[role="button"]:focus-visible { outline: 2px solid #93c5fd; outline-offset: -3px; }
+@keyframes incidentAttentionRed { 0%,100% { box-shadow: inset 0 0 0 1px rgba(239,68,68,.35); } 50% { box-shadow: inset 0 0 12px rgba(239,68,68,.48); } }
+@keyframes incidentAttentionAmber { 0%,100% { box-shadow: inset 0 0 0 1px rgba(251,146,60,.2); } 50% { box-shadow: inset 0 0 10px rgba(251,146,60,.35); } }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-item.incident-attention-active, .sidebar-item.incident-attention-progress, .active-alert-button, .progress-alert-button { animation: none !important; }
+}
+@media (max-width: 768px) {
+  .sidebar-menu > .sidebar-item.incident-attention-active,
+  .sidebar-menu > .sidebar-item.incident-attention-progress { position: sticky; left: 0; z-index: 2; flex-shrink: 0; }
+  .sidebar-menu > .sidebar-item.incident-attention-active { background: #35191b; }
+  .sidebar-menu > .sidebar-item.incident-attention-progress { background: #342216; }
+}

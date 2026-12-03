@@ -19,3 +19,14 @@ test('every report data field is escaped, with no inline event handlers or untru
  assert.match(fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8'),/sandbox="allow-scripts allow-modals"/);
  assert.throws(()=>createIncidentReportHtml(fixture(),{},'',"\"bad"));
 });
+
+test('Additional Guard Information is presentation-only; guard_notes value and escaping preserved',()=>{
+ const value='Synthetic additional communication\n<script>unsafe</script>';
+ const html=createIncidentReportHtml({incident:{},investigation:{guard_notes:value}}, {username:'synthetic'}, '', '0123456789abcdef');
+ assert.match(html,/<strong>Additional Guard Information:<\/strong>/);
+ assert.ok(html.includes(escapeReportText(value)));
+ assert.ok(!html.includes('<strong>Guard Notes:</strong>'));
+ const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ assert.match(app,/placeholder="Additional information obtained during communication with the guard\."/);
+ assert.match(app,/guard_notes: form.guard_notes \|\| ""/);
+});

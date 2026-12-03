@@ -137,19 +137,19 @@ test('navigation persistence and sidebar ref remain wired to the active menu', (
   assert.match(source, /<ul ref=\{sidebarMenuRef\} className="sidebar-menu">/);
   assert.match(source, /onClick=\{\(\) => setActiveMenu\(item\)\}/);
   assert.match(source, /localStorage.setItem\("aegis-active-menu", activeMenu\)/);
-  assert.match(position, /\[activeMenu, authorizationReady, currentUser\]/);
+  assert.match(position, /\[activeMenu, authorizationReady, currentUser, incidentAttentionClass\]/);
   assert.doesNotMatch(position, /setActiveMenu|scrollIntoView|window.scroll|localStorage/);
 });
 
-function positioning({ width = 390, ready = true, current = session, active = 'Analytics', menuPresent = true, itemPresent = true, scrollLeft = 0, itemLeft = 1100 } = {}) {
+function positioning({ width = 390, ready = true, current = session, active = 'Analytics', menuPresent = true, itemPresent = true, scrollLeft = 0, itemLeft = 1100, pinnedWidth = 0 } = {}) {
   const calls = [];
   const h = harness({
-    authorizationReady: ready, currentUser: current, activeMenu: active,
+    authorizationReady: ready, currentUser: current, activeMenu: active, incidentAttentionClass: pinnedWidth ? 'active' : '',
     window: { matchMedia: query => { assert.equal(query, '(max-width: 768px)'); return { matches: width <= 768 }; } },
     sidebarMenuRef: { current: menuPresent ? {
       scrollLeft, clientLeft: 0, clientWidth: width,
       getBoundingClientRect: () => ({ left: 20 }),
-      querySelector: selector => { assert.equal(selector, '.sidebar-item.active'); return itemPresent ? { getBoundingClientRect: () => ({ left: itemLeft, width: 100 }) } : null; },
+      querySelector: selector => { if (selector === '.incident-attention-active, .incident-attention-progress') return pinnedWidth ? { getBoundingClientRect: () => ({ width: pinnedWidth }) } : null; assert.equal(selector, '.sidebar-item.active'); return itemPresent ? { getBoundingClientRect: () => ({ left: itemLeft, width: 100 }) } : null; },
       scrollTo: options => calls.push(options),
     } : null },
   });
@@ -178,3 +178,5 @@ for (const options of [{ width: 769 }, { width: 1440 }, { ready: false }, { curr
     assert.equal(positioning(options).calls.length, 0);
   });
 }
+
+test('mobile centering reserves persistent incident attention width without vertical scrolling',()=>{const {calls}=positioning({width:390,scrollLeft:200,itemLeft:900,pinnedWidth:150});assert.equal(calls[0].left,200+900-20-150-(390-150-100)/2);assert.equal(calls[0].behavior,'auto');assert.equal('top' in calls[0],false);});

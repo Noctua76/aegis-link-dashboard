@@ -1,3 +1,5 @@
+import IncidentAttentionBadge from './components/IncidentAttentionBadge';
+import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttentionTone, incidentAttentionDescription } from './utils/incidentAttention.js';
 import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponses';
 import Patrols from "./pages/Patrols";
 import ShiftReports from "./pages/ShiftReports";
@@ -787,6 +789,12 @@ const handleLogout = async () => {
   return localStorage.getItem("aegis-active-menu") || "Dashboard";
 });
 const sidebarMenuRef = useRef(null);
+const [incidentAttentionState, setIncidentAttentionState] = useState(null);
+const incidentAttentionIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id ?? currentUser?.user?.company_id, currentUser?.user?.tenant_context_company_id, authorizationReady, pollingCapabilities.incidents, currentUser?.user?.permissions]);
+const incidentAttention = pollingCapabilities.incidents && incidentAttentionState?.identity === incidentAttentionIdentity
+  ? incidentAttentionState.value : emptyIncidentAttention();
+const incidentAttentionClass = incidentAttentionTone(incidentAttention);
+
 const [liveActiveGuards, setLiveActiveGuards] = useState([]);
   const [unreadShiftReports, setUnreadShiftReports] = useState(0);
   const [incidentFilter, setIncidentFilter] = useState("All");
@@ -818,10 +826,12 @@ useEffect(() => {
 
   const menuRect = menu.getBoundingClientRect();
   const activeRect = activeItem.getBoundingClientRect();
-  const targetLeft = menu.scrollLeft + activeRect.left - menuRect.left - menu.clientLeft -
-    (menu.clientWidth - activeRect.width) / 2;
+  const pinnedItem = menu.querySelector(".incident-attention-active, .incident-attention-progress");
+  const reservedWidth = pinnedItem && pinnedItem !== activeItem ? pinnedItem.getBoundingClientRect().width : 0;
+  const targetLeft = menu.scrollLeft + activeRect.left - menuRect.left - menu.clientLeft - reservedWidth -
+    (menu.clientWidth - reservedWidth - activeRect.width) / 2;
   menu.scrollTo({ left: Math.max(0, targetLeft), behavior: "auto" });
-}, [activeMenu, authorizationReady, currentUser]);
+}, [activeMenu, authorizationReady, currentUser, incidentAttentionClass]);
 
   useEffect(() => {
     if (!currentUser || !pollingCapabilities.shiftReports) return undefined;
@@ -979,6 +989,7 @@ const [reportPreviewHtml, setReportPreviewHtml] = useState(null);
 const reportIdentityRef = useRef(null);
 const reportIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id, currentUser?.user?.tenant_context_company_id]);
 reportIdentityRef.current = reportIdentity;
+
 useEffect(() => { setReportPreviewHtml(null); setGuardQuestionnaireResponses({}); setGuardQuestionnaireReadState({}); }, [reportIdentity]);
 
 const [resolvedFilters, setResolvedFilters] = useState({
@@ -1130,35 +1141,20 @@ const response = await fetch(
 
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.incidents) return undefined;
-  const loadSiteMonitoring = async () => {
-    try {
-      const sessionToken = getSessionToken();
-
-if (!sessionToken) return;
-
-const response = await fetch(
-  `${API_BASE_URL}/incidents/site-monitoring`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-
-      const data = await response.json();
-
-      setDashboardIncidents(data.cards || []);
-    } catch (err) {
-      console.error("Failed loading site monitoring:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-  };
+  const attentionTracker = createIncidentAttentionTracker({
+    url: `${API_BASE_URL}/incidents/site-monitoring`,
+    headers: { Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}` },
+    onChange: value => setIncidentAttentionState({ identity: incidentAttentionIdentity, value }),
+    onMonitoring: cards => setDashboardIncidents(cards),
+  });
+  const loadSiteMonitoring = () => attentionTracker.refresh();
 
   loadSiteMonitoring();
 
   const interval = setInterval(loadSiteMonitoring, 5000);
 
-  return () => clearInterval(interval);
-}, [currentUser, authorizationReady]);
+  return () => { clearInterval(interval); attentionTracker.dispose(); };
+}, [currentUser, authorizationReady, incidentAttentionIdentity]);
 
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.systemStatus) {
@@ -1246,9 +1242,8 @@ useEffect(() => {
           incidentFilter.toLowerCase().replace(" ", "_")
       );
 
-      const hasActiveIncident = dashboardIncidents.some(
-  (incident) => incident.status === "active"
-);
+const hasActiveIncident = incidentAttention.counts?.active > 0;
+const hasInProgressIncident = incidentAttention.counts?.inProgress > 0;
 
 const formatTimelineTime = (value) => {
   if (!value) return "-";
@@ -1850,10 +1845,16 @@ const renderIncidentLocation = (incident) => {
     {menuItems.map((item) => (
       <li
         key={item}
-        className={`sidebar-item ${activeMenu === item ? "active" : ""}`}
+        className={`sidebar-item ${activeMenu === item ? "active" : ""} ${item === "Live Incidents" && incidentAttentionClass ? `incident-attention-${incidentAttentionClass}` : ""}`}
+        role={item === "Live Incidents" ? "button" : undefined}
+        tabIndex={item === "Live Incidents" ? 0 : undefined}
+        aria-current={item === "Live Incidents" && activeMenu === item ? "page" : undefined}
+        aria-label={item === "Live Incidents" ? `Live Incidents. ${incidentAttentionDescription(incidentAttention)}` : undefined}
+        onKeyDown={item === "Live Incidents" ? e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setActiveMenu(item); } } : undefined}
         onClick={() => setActiveMenu(item)}
       >
         {item}
+        {item === "Live Incidents" && <IncidentAttentionBadge attention={incidentAttention} sidebar />}
         {item === "Shift Reports" && unreadShiftReports > 0 && (
           <span className="sidebar-badge">{unreadShiftReports}</span>
         )}
@@ -2235,11 +2236,13 @@ const renderIncidentLocation = (incident) => {
     className={`filter-button ${
   incidentFilter === filter ? "active-filter" : ""
 } ${
-  filter === "Active" && hasActiveIncident ? "active-alert-button" : ""
+  filter === "Active" && hasActiveIncident ? "active-alert-button" : filter === "In Progress" && hasInProgressIncident ? "progress-alert-button" : ""
 }`}
+    aria-pressed={incidentFilter === filter}
     onClick={() => setIncidentFilter(filter)}
   >
     {filter}
+    {(filter === "Active" || filter === "In Progress") && <IncidentAttentionBadge attention={incidentAttention} count={filter === "Active" ? incidentAttention.counts?.active : incidentAttention.counts?.inProgress} />}
   </button>
 ))}
     </section>
@@ -2403,10 +2406,10 @@ const renderIncidentLocation = (incident) => {
   onLoad={() => loadGuardNotesForIncident(incident.incidentDbId)}
 />
 <label>
-  Independent Guard Notes
+  Additional Guard Information
   <textarea
   rows="4"
-  placeholder="Guard report / incident description"
+  placeholder="Additional information obtained during communication with the guard."
   value={
     resolutionForms[incident.incidentDbId]?.guard_notes || ""
   }
