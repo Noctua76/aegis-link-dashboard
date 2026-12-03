@@ -1,3 +1,4 @@
+import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponses';
 import Patrols from "./pages/Patrols";
 import ShiftReports from "./pages/ShiftReports";
 import { APP_VERSION, APP_BUILD } from "./config/version";
@@ -791,6 +792,7 @@ const [liveActiveGuards, setLiveActiveGuards] = useState([]);
   const [incidentFilter, setIncidentFilter] = useState("All");
   const [resolutionForms, setResolutionForms] = useState({});
   const [guardQuestionnaireResponses, setGuardQuestionnaireResponses] = useState({});
+  const [guardQuestionnaireReadState, setGuardQuestionnaireReadState] = useState({});
 const menuItems = authorizationReady
   ? getPermittedDashboardMenus(currentUser?.user)
   : [];
@@ -977,7 +979,7 @@ const [reportPreviewHtml, setReportPreviewHtml] = useState(null);
 const reportIdentityRef = useRef(null);
 const reportIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id, currentUser?.user?.tenant_context_company_id]);
 reportIdentityRef.current = reportIdentity;
-useEffect(() => { setReportPreviewHtml(null); setGuardQuestionnaireResponses({}); }, [reportIdentity]);
+useEffect(() => { setReportPreviewHtml(null); setGuardQuestionnaireResponses({}); setGuardQuestionnaireReadState({}); }, [reportIdentity]);
 
 const [resolvedFilters, setResolvedFilters] = useState({
   date: "",
@@ -1490,6 +1492,7 @@ const updateResolutionForm = (incidentDbId, field, value) => {
 const loadGuardNotesForIncident = async (incidentDbId) => {
   if (!incidentDbId) return;
   const requestIdentity = reportIdentityRef.current;
+  setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "loading", identity: requestIdentity}}));
 
   try {
     const response = await fetch(
@@ -1503,11 +1506,13 @@ const loadGuardNotesForIncident = async (incidentDbId) => {
 
     const data = await response.json();
 
-    if (data.status === "ok") {
-      if (requestIdentity !== reportIdentityRef.current) return;
-      setGuardQuestionnaireResponses(previous => ({...previous, [incidentDbId]: data.responses || []}));
-    }
+    if (requestIdentity !== reportIdentityRef.current) return;
+    if (!response.ok || data.status !== "ok" || !Array.isArray(data.responses)) throw new Error("QUESTIONNAIRE_READ_UNAVAILABLE");
+    setGuardQuestionnaireResponses(previous => ({...previous, [incidentDbId]: data.responses}));
+    setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "loaded", identity: requestIdentity}}));
   } catch (err) {
+    if (requestIdentity !== reportIdentityRef.current) return;
+    setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "error", identity: requestIdentity}}));
     console.error("GUARD_QUESTIONNAIRE_READ_FAILED");
   }
 };
@@ -2392,15 +2397,11 @@ const renderIncidentLocation = (incident) => {
 />
 </label>
 
-<section aria-label="Guard Questionnaire Responses">
-  <h4>Guard Questionnaire Responses</h4>
-  <button type="button" onClick={() => loadGuardNotesForIncident(incident.incidentDbId)}>Load questionnaire answers</button>
-  {(guardQuestionnaireResponses[incident.incidentDbId] || []).map((row,index) => <div key={row.question_key || index}>
-    <strong>{row.position || index+1}. {row.question_text}</strong>
-    <p style={{whiteSpace:"pre-wrap"}}>{row.answer}</p>
-    {row.provenance && <small>{row.provenance} · {row.omitted ? "Optional omission" : row.submitted === false ? "Not submitted" : "Guard response"}</small>}
-  </div>)}
-</section>
+<GuardQuestionnaireResponses
+  rows={guardQuestionnaireReadState[incident.incidentDbId]?.identity === reportIdentity ? guardQuestionnaireResponses[incident.incidentDbId] || [] : []}
+  state={guardQuestionnaireReadState[incident.incidentDbId]?.identity === reportIdentity ? guardQuestionnaireReadState[incident.incidentDbId].status : "idle"}
+  onLoad={() => loadGuardNotesForIncident(incident.incidentDbId)}
+/>
 <label>
   Independent Guard Notes
   <textarea
