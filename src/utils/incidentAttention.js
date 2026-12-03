@@ -1,28 +1,17 @@
-// Counts come from the complete tenant-scoped /incidents/live response, never site cards.
+// Counts come only from the tenant aggregate in the existing site-monitoring response.
 export const emptyIncidentAttention = () => ({ counts: null, freshness: 'loading', lastConfirmedAt: null });
 
-export function countOpenIncidents(rows) {
-  if (!Array.isArray(rows)) throw new Error('Invalid incident list');
-  const incidents = new Map();
-  for (const row of rows) {
-    if (!row || !/^[1-9]\d*$/.test(String(row.id)) || !['active', 'in_progress', 'resolved'].includes(row.status)) {
-      throw new Error('Invalid incident record');
-    }
-    const id = String(row.id);
-    if (incidents.has(id) && incidents.get(id) !== row.status) throw new Error('Conflicting incident records');
-    incidents.set(id, row.status);
-  }
-  let active = 0, inProgress = 0;
-  for (const status of incidents.values()) {
-    if (status === 'active') active++;
-    if (status === 'in_progress') inProgress++;
-  }
-  return { active, inProgress, total: active + inProgress };
+export function normalizeOpenIncidentCounts(counts) {
+  if (!counts || typeof counts !== 'object' || Array.isArray(counts) ||
+      !Number.isSafeInteger(counts.active) || counts.active < 0 ||
+      !Number.isSafeInteger(counts.in_progress) || counts.in_progress < 0 ||
+      !Number.isSafeInteger(counts.active + counts.in_progress)) throw new Error('Invalid incident aggregate');
+  return { active: counts.active, inProgress: counts.in_progress, total: counts.active + counts.in_progress };
 }
 
 // The caller uses the existing five-second site-monitoring polling cadence.
 // This tracker has no independent interval and stores no incident contents or credentials.
-export function createIncidentAttentionTracker({ url, headers, onChange, fetchImpl = globalThis.fetch, now = () => new Date().toISOString(), timeoutMs = 12000 }) {
+export function createIncidentAttentionTracker({ url, headers, onChange, onMonitoring, fetchImpl = globalThis.fetch, now = () => new Date().toISOString(), timeoutMs = 12000 }) {
   let state = emptyIncidentAttention(), disposed = false, pending = null, controller;
   const publish = next => { if (!disposed) { state = next; onChange(next); } };
   return {
@@ -32,14 +21,17 @@ export function createIncidentAttentionTracker({ url, headers, onChange, fetchIm
       let deadline;
       pending = (async () => {
         try {
-          const counts = await Promise.race([
+          const data = await Promise.race([
             (async () => {
               const response = await fetchImpl(url, { headers, cache: 'no-store', signal: controller.signal });
               if (!response.ok) throw Object.assign(new Error('Incident refresh unavailable'), { status: response.status });
-              return countOpenIncidents(await response.json());
+              return response.json();
             })(),
             new Promise((_, reject) => { deadline = setTimeout(() => { controller.abort(); reject(new Error('Incident refresh deadline')); }, timeoutMs); }),
           ]);
+          if (disposed) return;
+          if (Array.isArray(data?.cards)) onMonitoring?.(data.cards);
+          const counts = normalizeOpenIncidentCounts(data?.open_incident_counts);
           publish({ counts, freshness: 'current', lastConfirmedAt: now() });
         } catch (error) {
           publish([401, 403].includes(error?.status)

@@ -1142,40 +1142,18 @@ const response = await fetch(
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.incidents) return undefined;
   const attentionTracker = createIncidentAttentionTracker({
-    url: `${API_BASE_URL}/incidents/live`,
+    url: `${API_BASE_URL}/incidents/site-monitoring`,
     headers: { Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}` },
     onChange: value => setIncidentAttentionState({ identity: incidentAttentionIdentity, value }),
+    onMonitoring: cards => setDashboardIncidents(cards),
   });
-  let disposed = false;
-  const loadSiteMonitoring = async () => {
-    void attentionTracker.refresh();
-    try {
-      const sessionToken = getSessionToken();
-
-if (!sessionToken) return;
-
-const response = await fetch(
-  `${API_BASE_URL}/incidents/site-monitoring`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-
-      const data = await response.json();
-
-      if (!disposed) setDashboardIncidents(data.cards || []);
-    } catch (err) {
-      console.error("Failed loading site monitoring:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-  };
+  const loadSiteMonitoring = () => attentionTracker.refresh();
 
   loadSiteMonitoring();
 
   const interval = setInterval(loadSiteMonitoring, 5000);
 
-  return () => { disposed = true; clearInterval(interval); attentionTracker.dispose(); };
+  return () => { clearInterval(interval); attentionTracker.dispose(); };
 }, [currentUser, authorizationReady, incidentAttentionIdentity]);
 
 useEffect(() => {
