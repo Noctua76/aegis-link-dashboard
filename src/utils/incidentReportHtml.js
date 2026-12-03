@@ -315,7 +315,7 @@ export function createIncidentReportHtml(data, currentUser, logoDataUrl = "", no
     </p>
 
     <p>
-      <strong>Guard Notes:</strong><br/>
+      <strong>Additional Guard Information:</strong><br/>
       <span class="notes">${escapeReportText(data.investigation?.guard_notes || "-")}</span>
     </p>
 
