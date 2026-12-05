@@ -2,6 +2,19 @@ export function normalizeOperationalSnapshot(value) {
   const valid = value && ['ready','stale','unavailable'].includes(value.status) && Array.isArray(value.guards) && value.guards.every(row => row && row.guard_id && Array.isArray(row.causes) && row.causes.every(c => c && c.id && ['critical','attention'].includes(c.severity) && Number.isFinite(Date.parse(c.started_at))));
   return valid ? value : {status:'unavailable'};
 }
+// A failed/partial assessment cannot certify resolution of a previous cause.
+export function retainOperationalSnapshot(previous, incoming) {
+  const next=normalizeOperationalSnapshot(incoming);
+  if(next.status==='ready'||!previous?.guards)return next;
+  const rows=new Map();
+  for(const row of [...previous.guards,...(next.guards||[])]){
+    const key=String(row.guard_id)+':'+String(row.site_id);
+    const old=rows.get(key);const causes=new Map((old?.causes||[]).map(c=>[String(c.id),c]));
+    for(const cause of row.causes||[])causes.set(String(cause.id),cause);
+    rows.set(key,{...row,causes:[...causes.values()]});
+  }
+  return {...next,guards:[...rows.values()]};
+}
 // The backend owns severity; the client only joins explicit guard identities.
 export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
   operational = normalizeOperationalSnapshot(operational);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeOperationalSnapshot, operationalView, operationalDuration, operationalDate } from '../src/utils/guardOperational.js';
+import { retainOperationalSnapshot, normalizeOperationalSnapshot, operationalView, operationalDuration, operationalDate } from '../src/utils/guardOperational.js';
 const cause=(id,severity)=>({id,severity,started_at:'2026-12-05T00:00:00Z'});
 test('guard association uses explicit identity across sites and max severity; off-duty Critical retained',()=>{
  const rows=[{guard_id:1,full_name:'Active',site_id:3},{site_id:2}];
@@ -20,4 +20,12 @@ test('malformed telemetry and missing metadata are unverified, never a healthy a
 
 test('last confirmed critical causes survive unavailable verification',()=>{
  const v=operationalView([],{status:'unavailable',guards:[{guard_id:1,guard_name:'Off duty',causes:[cause(1,'critical')]}]});assert.equal(v.critical,1);assert.equal(v.rows.length,1);assert.equal(v.verified,false);
+});
+
+test('partial stale snapshot preserves previous causes and surfaces newly observed critical causes without growth',()=>{
+ const old={status:'ready',guards:[{guard_id:1,site_id:1,causes:[cause(1,'attention')]}]};
+ const stale={status:'stale',guards:[{guard_id:1,site_id:1,causes:[cause(2,'critical')]}]};
+ let merged=retainOperationalSnapshot(old,stale);for(let n=0;n<10;n++)merged=retainOperationalSnapshot(merged,stale);
+ assert.equal(merged.guards.length,1);assert.equal(merged.guards[0].causes.length,2);assert.equal(operationalView([],merged).critical,1);
+ assert.equal(retainOperationalSnapshot(merged,{status:'ready',guards:[]}).guards.length,0);
 });

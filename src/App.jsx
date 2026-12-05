@@ -12,7 +12,7 @@ import "./App.css";
 import SiteCard from "./components/SiteCard";
 import GuardStatus from "./components/GuardStatus";
 import GuardOperationalHistory from "./components/GuardOperationalHistory";
-import { operationalView, normalizeOperationalSnapshot } from "./utils/guardOperational";
+import { operationalView, normalizeOperationalSnapshot, retainOperationalSnapshot } from "./utils/guardOperational";
 import { countGuardsOnDuty } from "./utils/guardDuty";
 import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
@@ -993,8 +993,7 @@ const response = await fetch(
       if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
         const operational = normalizeOperationalSnapshot(data.operational);
         setGuardDutyState(previous => ({ identity: guardDutyIdentity, guards: data.guards,
-          operational: operational.status !== 'ready' && previous?.identity === guardDutyIdentity && previous.operational?.guards
-            ? { ...previous.operational, guards: previous.operational.guards.concat((operational.guards || []).filter(row => !previous.operational.guards.some(old => old.guard_id === row.guard_id && old.site_id === row.site_id))), status: operational.status } : operational,
+          operational: retainOperationalSnapshot(previous?.identity === guardDutyIdentity ? previous.operational : null, operational),
           hasSnapshot: true, status: "ready" }));
       }
     } catch {
