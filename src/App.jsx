@@ -2065,11 +2065,11 @@ const renderIncidentLocation = (incident) => {
             <div className="guard-operational-counts"><span className={`guard-duty-count${guardDutyView.status !== "ready" ? " guard-duty-count--unconfirmed" : guardDutyCount === 0 ? " guard-duty-count--zero" : ""}`}>
               {guardDutyView.hasSnapshot ? `${guardDutyCount} On Duty${guardDutyView.status === "stale" ? " · Last confirmed" : ""}` : guardDutyView.status === "loading" ? "Loading…" : "Unavailable"}
             </span>
-            <span className="guard-duty-count guard-operational-count--attention">{guardDutyView.operational?.guards ? `${guardOperations.attention} Attention${!guardOperations.verified ? ' · Last confirmed' : ''}` : 'Attention · Unknown'}</span>
-            <span className="guard-duty-count guard-operational-count--critical">{guardDutyView.operational?.guards ? `${guardOperations.critical} Critical${!guardOperations.verified ? ' · Last confirmed' : ''}` : 'Critical · Unknown'}</span>
+            <span className="guard-duty-count guard-operational-count--attention">{guardOperations.hasConfirmation || guardOperations.attention > 0 ? `${guardOperations.attention} Attention${!guardOperations.verified ? guardOperations.hasConfirmation ? ' · Last confirmed' : ' · Unverified' : ''}` : 'Attention · Unknown'}</span>
+            <span className="guard-duty-count guard-operational-count--critical">{guardOperations.hasConfirmation || guardOperations.critical > 0 ? `${guardOperations.critical} Critical${!guardOperations.verified ? guardOperations.hasConfirmation ? ' · Last confirmed' : ' · Unverified' : ''}` : 'Critical · Unknown'}</span>
             <button className="guard-operational-button" disabled={!pollingCapabilities.guards} onClick={()=>setGuardHistory({identity:guardDutyIdentity,guardId:null})}>View History</button></div>
           </div>
-          {guardDutyView.hasSnapshot && !guardOperations.verified && <p className="guard-duty-notice" role="status">Operational assessment is {guardDutyView.status === 'ready' ? guardDutyView.operational?.status || 'unavailable' : 'stale'}. Duty and last confirmed causes are shown without confirmation of normal operation.</p>}
+          {guardDutyView.hasSnapshot && !guardOperations.verified && <p className="guard-duty-notice" role="status">Operational assessment is {guardDutyView.status === 'ready' ? guardDutyView.operational?.status || 'unavailable' : 'stale'}. Duty is shown separately; last confirmed causes are retained where available. Normal operation is not confirmed.</p>}
           {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
             {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
           </p>}

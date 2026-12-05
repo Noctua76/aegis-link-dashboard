@@ -29,3 +29,8 @@ test('partial stale snapshot preserves previous causes and surfaces newly observ
  assert.equal(merged.guards.length,1);assert.equal(merged.guards[0].causes.length,2);assert.equal(operationalView([],merged).critical,1);
  assert.equal(retainOperationalSnapshot(merged,{status:'ready',guards:[]}).guards.length,0);
 });
+
+test('initial stale assessment without any successful monitor check cannot claim a confirmed zero',()=>{
+ const initial=retainOperationalSnapshot(null,{status:'stale',guards:[]});assert.equal(operationalView([],initial).hasConfirmation,false);
+ const previous=retainOperationalSnapshot(null,{status:'ready',guards:[]});assert.equal(operationalView([],retainOperationalSnapshot(previous,{status:'unavailable'})).hasConfirmation,true);
+});

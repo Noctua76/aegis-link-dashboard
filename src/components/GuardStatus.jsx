@@ -32,7 +32,7 @@ function GuardStatus({ guard, operational, verified = true, onHistory }) {
         <p>Duration {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
         {operational.causes.length > 1 && <p>+{operational.causes.length - 1} additional active {operational.causes.length === 2 ? 'cause' : 'causes'}</p>}
       </div>}
-      {!verified && <p className="guard-operational-verification">Operational verification unavailable · last confirmed causes retained</p>}
+      {!verified && <p className="guard-operational-verification">Operational assessment is not currently verified.</p>}
       {guard?.guard_id && onHistory && <button className="guard-operational-button" onClick={() => onHistory(guard.guard_id)}>View History</button>}
       <div className="guard-duty-card-login">
         <GuardIcon type="time" />

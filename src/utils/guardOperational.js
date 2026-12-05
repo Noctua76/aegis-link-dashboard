@@ -5,7 +5,8 @@ export function normalizeOperationalSnapshot(value) {
 // A failed/partial assessment cannot certify resolution of a previous cause.
 export function retainOperationalSnapshot(previous, incoming) {
   const next=normalizeOperationalSnapshot(incoming);
-  if(next.status==='ready'||!previous?.guards)return next;
+  if(next.status==='ready')return {...next,has_confirmed_snapshot:true};
+  if(!previous?.guards)return next;
   const rows=new Map();
   for(const row of [...previous.guards,...(next.guards||[])]){
     const key=String(row.guard_id)+':'+String(row.site_id);
@@ -13,7 +14,7 @@ export function retainOperationalSnapshot(previous, incoming) {
     for(const cause of row.causes||[])causes.set(String(cause.id),cause);
     rows.set(key,{...row,causes:[...causes.values()]});
   }
-  return {...next,guards:[...rows.values()]};
+  return {...next,has_confirmed_snapshot:previous.has_confirmed_snapshot||previous.status==='ready'||!!previous.checked_at,guards:[...rows.values()]};
 }
 // The backend owns severity; the client only joins explicit guard identities.
 export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
@@ -32,7 +33,7 @@ export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
   const rows = dutyRows.map(guard => ({ guard, operational: map.get(String(guard?.guard_id)), verified }));
   for (const row of map.values()) if (!present.has(String(row.guard_id)) && row.causes.length) rows.push({guard:{guard_id:row.guard_id,site_id:row.site_id,site_name:row.site_name,display_name:row.guard_name},operational:row,verified});
   rows.sort((a,b) => (a.operational?.severity==='critical'?0:a.operational?.severity==='attention'?1:2)-(b.operational?.severity==='critical'?0:b.operational?.severity==='attention'?1:2));
-  return { rows, verified, attention: [...map.values()].filter(r => r.severity === 'attention').length, critical: [...map.values()].filter(r => r.severity === 'critical').length };
+  return { rows, verified, hasConfirmation:verified||!!operational.has_confirmed_snapshot||!!operational.checked_at, attention: [...map.values()].filter(r => r.severity === 'attention').length, critical: [...map.values()].filter(r => r.severity === 'critical').length };
 }
 export function operationalDate(value) {
   if (!value || !Number.isFinite(Date.parse(value))) return 'Unknown';
