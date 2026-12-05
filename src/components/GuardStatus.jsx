@@ -1,5 +1,6 @@
 import { hasGuardOnDuty, guardLoginTime } from "../utils/guardDuty";
 import "./GuardStatus.css";
+import { operationalDate, operationalDuration } from "../utils/guardOperational";
 
 function GuardIcon({ type }) {
   return (
@@ -9,18 +10,30 @@ function GuardIcon({ type }) {
   );
 }
 
-function GuardStatus({ guard }) {
+function GuardStatus({ guard, operational, verified = true, onHistory }) {
   const onDuty = hasGuardOnDuty(guard);
+  const cause = operational?.causes?.[0];
+  const severity = cause ? operational.severity : 'normal';
+  const tone = severity !== 'normal' ? severity : !verified ? 'unknown' : onDuty ? 'on' : 'off';
   return (
-    <article className={`guard-status-card guard-duty-card guard-duty-card--${onDuty ? "on" : "off"}`}>
+    <article className={`guard-status-card guard-duty-card guard-duty-card--${tone}`}>
       <div className="guard-duty-card-top">
         <span className="guard-duty-card-icon"><GuardIcon /></span>
-        <span className="guard-duty-card-badge"><span aria-hidden="true" />{onDuty ? "ON DUTY" : "NO DUTY"}</span>
+        <span className="guard-duty-card-badge"><span aria-hidden="true" />{severity !== "normal" ? severity.toUpperCase() : onDuty ? "ON DUTY" : "NO DUTY"}</span>
       </div>
       <div className="guard-duty-card-identity">
-        <h3>{onDuty ? guard.full_name : "No guard on duty"}</h3>
+        <h3>{onDuty ? guard.full_name : guard?.display_name || "No guard on duty"}</h3>
         <p className="guard-duty-card-site"><GuardIcon type="site" /><span>{guard?.site_name || (onDuty ? "Site unavailable" : "None")}</span></p>
       </div>
+      {cause && <div className="guard-operational-cause">
+        <p><strong>{cause.description}</strong>{cause.incident_id ? ` · Incident #${cause.incident_id}` : ''}</p>
+        <p>{onDuty ? 'On Duty' : 'No Duty'} · {cause.site_name || guard?.site_name}</p>
+        <p>Since {operationalDate(cause.started_at)}</p>
+        <p>Duration {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
+        {operational.causes.length > 1 && <p>+{operational.causes.length - 1} additional active {operational.causes.length === 2 ? 'cause' : 'causes'}</p>}
+      </div>}
+      {!verified && <p className="guard-operational-verification">Operational verification unavailable · last confirmed causes retained</p>}
+      {guard?.guard_id && onHistory && <button className="guard-operational-button" onClick={() => onHistory(guard.guard_id)}>View History</button>}
       <div className="guard-duty-card-login">
         <GuardIcon type="time" />
         <span>Logged in <strong>{onDuty ? guardLoginTime(guard.check_in_time) : "—"}</strong></span>

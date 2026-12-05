@@ -1,0 +1,27 @@
+// The backend owns severity; the client only joins explicit guard identities.
+export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
+  const verified = dutyStatus === 'ready' && operational?.status === 'ready';
+  const map = new Map();
+  for (const row of operational?.guards || []) {
+    if (!row?.guard_id) continue;
+    const prior = map.get(String(row.guard_id)) || { ...row, causes: [] };
+    prior.causes = [...prior.causes, ...(row.causes || [])].filter((c, i, all) => all.findIndex(x => String(x.id) === String(c.id)) === i);
+    prior.causes.sort((a,b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1) || String(a.started_at).localeCompare(String(b.started_at)));
+    prior.severity = prior.causes.some(c => c.severity === 'critical') ? 'critical' : prior.causes.length ? 'attention' : 'normal';
+    map.set(String(row.guard_id), prior);
+  }
+  const present = new Set(dutyRows.filter(r => r?.full_name?.trim()).map(r => String(r.guard_id)));
+  const rows = dutyRows.map(guard => ({ guard, operational: map.get(String(guard?.guard_id)), verified }));
+  for (const row of map.values()) if (!present.has(String(row.guard_id)) && row.causes.length) rows.push({guard:{guard_id:row.guard_id,site_id:row.site_id,site_name:row.site_name,display_name:row.guard_name},operational:row,verified});
+  rows.sort((a,b) => (a.operational?.severity==='critical'?0:a.operational?.severity==='attention'?1:2)-(b.operational?.severity==='critical'?0:b.operational?.severity==='attention'?1:2));
+  return { rows, verified, attention: [...map.values()].filter(r => r.severity === 'attention').length, critical: [...map.values()].filter(r => r.severity === 'critical').length };
+}
+export function operationalDate(value) {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'Unknown';
+  return new Date(value).toLocaleString(undefined, {timeZoneName:'short'});
+}
+export function operationalDuration(start, end = Date.now()) {
+  const seconds = Math.max(0, Math.floor((new Date(end) - new Date(start)) / 1000));
+  if (!Number.isFinite(seconds)) return 'Unknown';
+  return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
+}

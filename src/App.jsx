@@ -11,6 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import SiteCard from "./components/SiteCard";
 import GuardStatus from "./components/GuardStatus";
+import GuardOperationalHistory from "./components/GuardOperationalHistory";
+import { operationalView } from "./utils/guardOperational";
 import { countGuardsOnDuty } from "./utils/guardDuty";
 import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
@@ -804,6 +806,10 @@ const guardDutyView = pollingCapabilities.guards && guardDutyState?.identity ===
   ? guardDutyState : { guards: [], hasSnapshot: false, status: pollingCapabilities.guards ? "loading" : "unavailable" };
 const liveActiveGuards = guardDutyView.guards;
 const guardDutyCount = countGuardsOnDuty(liveActiveGuards);
+const guardOperations = operationalView(liveActiveGuards, guardDutyView.operational, guardDutyView.status);
+const [guardHistory, setGuardHistory] = useState(null);
+const canManageGuardOperations = hasPermission('guards.manage') && !isReadOnlyAccess && !isTenantReadOnly;
+useEffect(() => { setGuardHistory(null); }, [guardDutyIdentity]);
   const [unreadShiftReports, setUnreadShiftReports] = useState(0);
   const [incidentFilter, setIncidentFilter] = useState("All");
   const [resolutionForms, setResolutionForms] = useState({});
@@ -985,7 +991,10 @@ const response = await fetch(
         throw new Error("GUARD_DUTY_UNAVAILABLE");
       }
       if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
-        setGuardDutyState({ identity: guardDutyIdentity, guards: data.guards, hasSnapshot: true, status: "ready" });
+        setGuardDutyState(previous => ({ identity: guardDutyIdentity, guards: data.guards,
+          operational: data.operational?.status !== 'ready' && previous?.identity === guardDutyIdentity && previous.operational?.guards
+            ? { ...previous.operational, guards: previous.operational.guards.concat((data.operational?.guards || []).filter(row => !previous.operational.guards.some(old => old.guard_id === row.guard_id && old.site_id === row.site_id))), status: data.operational?.status || 'unavailable' } : data.operational,
+          hasSnapshot: true, status: "ready" }));
       }
     } catch {
       if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
@@ -2049,18 +2058,24 @@ const renderIncidentLocation = (incident) => {
           </div>
         </section>
 
+        {guardHistory?.identity === guardDutyIdentity && pollingCapabilities.guards && <GuardOperationalHistory key={guardDutyIdentity} apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} initialGuard={guardHistory.guardId} canManage={canManageGuardOperations} onClose={()=>setGuardHistory(null)}/>}
         <section className="guard-duty-section" aria-labelledby="guard-duty-title" aria-busy={guardDutyView.status === "loading"}>
           <div className="guard-duty-heading">
             <h2 id="guard-duty-title">Guards On Duty</h2>
-            <span className={`guard-duty-count${guardDutyView.status !== "ready" ? " guard-duty-count--unconfirmed" : guardDutyCount === 0 ? " guard-duty-count--zero" : ""}`}>
+            <div className="guard-operational-counts"><span className={`guard-duty-count${guardDutyView.status !== "ready" ? " guard-duty-count--unconfirmed" : guardDutyCount === 0 ? " guard-duty-count--zero" : ""}`}>
               {guardDutyView.hasSnapshot ? `${guardDutyCount} On Duty${guardDutyView.status === "stale" ? " · Last confirmed" : ""}` : guardDutyView.status === "loading" ? "Loading…" : "Unavailable"}
             </span>
+            <span className="guard-duty-count guard-operational-count--attention">{guardDutyView.operational?.guards ? `${guardOperations.attention} Attention${!guardOperations.verified ? ' · Last confirmed' : ''}` : 'Attention · Unknown'}</span>
+            <span className="guard-duty-count guard-operational-count--critical">{guardDutyView.operational?.guards ? `${guardOperations.critical} Critical${!guardOperations.verified ? ' · Last confirmed' : ''}` : 'Critical · Unknown'}</span>
+            <button className="guard-operational-button" disabled={!pollingCapabilities.guards} onClick={()=>setGuardHistory({identity:guardDutyIdentity,guardId:null})}>View History</button></div>
           </div>
+          {guardDutyView.hasSnapshot && !guardOperations.verified && <p className="guard-duty-notice" role="status">Operational assessment is {guardDutyView.status === 'ready' ? guardDutyView.operational?.status || 'unavailable' : 'stale'}. Duty and last confirmed causes are shown without confirmation of normal operation.</p>}
           {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
             {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
           </p>}
           {guardDutyView.hasSnapshot && <div className="guard-duty-grid">
-            {liveActiveGuards.length > 0 ? liveActiveGuards.map((guard, index) => <GuardStatus key={index} guard={guard} />) : <GuardStatus guard={null} />}
+            {guardOperations.rows.length > 0 ? guardOperations.rows.map((row,index) => <GuardStatus key={index} {...row} onHistory={guardId=>setGuardHistory({identity:guardDutyIdentity,guardId})}/>) : <GuardStatus guard={null} verified={guardOperations.verified}/>}
+
           </div>}
         </section>
 
