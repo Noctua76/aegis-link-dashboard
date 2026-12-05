@@ -64,3 +64,5 @@ jobs:
         run: npm install --prefix "$RUNNER_TEMP/aegis-attention-browser" --no-save --package-lock=false puppeteer@25.1.0
       - name: Full App synthetic incident attention acceptance
         run: AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-attention-browser/node_modules/puppeteer" node --test security-tests/incident-attention.browser.mjs
+      - name: Full App synthetic Guards On Duty acceptance
+        run: AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-attention-browser/node_modules/puppeteer" node --test security-tests/guard-duty.browser.mjs

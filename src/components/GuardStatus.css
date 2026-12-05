@@ -1,0 +1,28 @@
+.guard-duty-section { margin-bottom: 24px; min-width: 0; text-align: left; }
+.guard-duty-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; margin-bottom: 16px; }
+.guard-duty-heading h2 { margin: 0; font-size: 24px; font-weight: 700; color: #fff; line-height: 1.3; }
+.guard-duty-count { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid #23875c; border-radius: 999px; background: #0b211b; color: #67e5a5; font-size: 12px; font-weight: 650; line-height: 1.5; }
+.guard-duty-count--unconfirmed, .guard-duty-count--zero { background: #15171c; border-color: #2d3037; color: #b6bbc5; }
+.guard-duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.guard-duty-section .guard-duty-card { display: flex; flex-direction: column; min-width: 0; min-height: 174px; padding: 17px; border-radius: 15px; border: 1px solid #2d3037; background: #15171c; color: #e8ebf0; box-sizing: border-box; text-align: left; cursor: default; transition: none; }
+.guard-duty-section .guard-duty-card--on { background: #0b211b; border-color: #23875c; }
+.guard-duty-section .guard-duty-card:hover, .guard-duty-section .guard-duty-card:active { transform: none; box-shadow: none; cursor: default; }
+.guard-duty-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.guard-duty-section .guard-duty-card svg { display: block; width: 17px; height: 17px; flex-shrink: 0; }
+.guard-duty-card-icon { color: #8d939f; }
+.guard-duty-card--on .guard-duty-card-icon { color: #67e5a5; }
+.guard-duty-card-badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; padding: 3px 8px; background: #1d2027; color: #8d939f; font-size: 10px; font-weight: 750; line-height: 1.5; letter-spacing: .06em; white-space: nowrap; }
+.guard-duty-card-badge > span { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.guard-duty-card--on .guard-duty-card-badge { color: #67e5a5; background: #12392a; }
+.guard-duty-card-identity { flex: 1; min-width: 0; }
+.guard-duty-section .guard-duty-card h3 { margin: 0 0 5px; font-size: 17px; font-weight: 700; color: #f1f5f3; line-height: 1.35; overflow-wrap: anywhere; }
+.guard-duty-section .guard-duty-card p { margin: 0; font-size: 13px; line-height: 1.5; color: #b6c3be; }
+.guard-duty-section .guard-duty-card--off p { color: #a4aab5; }
+.guard-duty-card-site { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.guard-duty-card-site span { overflow-wrap: anywhere; min-width: 0; }
+.guard-duty-card-site svg { margin-top: 1px; opacity: .8; }
+.guard-duty-card-login { display: flex; align-items: center; gap: 7px; border-top: 1px solid #2d3037; margin-top: 13px; padding-top: 10px; color: #a9afb9; font-size: 11px; line-height: 1.5; }
+.guard-duty-card--on .guard-duty-card-login { border-color: #1e4937; color: #a9c5b7; }
+.guard-duty-card-login strong { color: #d7dfdb; font-weight: 600; margin-left: 5px; }
+.guard-duty-notice { margin: 0 0 14px; padding: 11px 13px; border: 1px solid #353b45; border-radius: 10px; background: #15171c; color: #c1c6ce; font-size: 13px; line-height: 1.5; }
+@media (max-width: 480px) { .guard-duty-grid { grid-template-columns: minmax(0, 1fr); } .guard-duty-heading h2 { font-size: 22px; } }

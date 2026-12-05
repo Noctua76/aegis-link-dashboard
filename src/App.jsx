@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import "./App.css";
 import SiteCard from "./components/SiteCard";
 import GuardStatus from "./components/GuardStatus";
+import { countGuardsOnDuty } from "./utils/guardDuty";
 import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
 import Sites from "./pages/Sites";
@@ -795,7 +796,14 @@ const incidentAttention = pollingCapabilities.incidents && incidentAttentionStat
   ? incidentAttentionState.value : emptyIncidentAttention();
 const incidentAttentionClass = incidentAttentionTone(incidentAttention);
 
-const [liveActiveGuards, setLiveActiveGuards] = useState([]);
+const [guardDutyState, setGuardDutyState] = useState(null);
+const guardDutyIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id ?? currentUser?.user?.company_id, currentUser?.user?.tenant_context_company_id, authorizationReady, pollingCapabilities.guards, currentUser?.user?.permissions]);
+const guardDutyIdentityRef = useRef(guardDutyIdentity);
+guardDutyIdentityRef.current = guardDutyIdentity;
+const guardDutyView = pollingCapabilities.guards && guardDutyState?.identity === guardDutyIdentity
+  ? guardDutyState : { guards: [], hasSnapshot: false, status: pollingCapabilities.guards ? "loading" : "unavailable" };
+const liveActiveGuards = guardDutyView.guards;
+const guardDutyCount = countGuardsOnDuty(liveActiveGuards);
   const [unreadShiftReports, setUnreadShiftReports] = useState(0);
   const [incidentFilter, setIncidentFilter] = useState("All");
   const [resolutionForms, setResolutionForms] = useState({});
@@ -944,44 +952,56 @@ const response = await fetch(
   useEffect(() => {
   localStorage.setItem("aegis-active-menu", activeMenu);
   if (!currentUser || !pollingCapabilities.guards) {
-    setLiveActiveGuards([]);
+    setGuardDutyState(null);
     return undefined;
   }
-    const fetchActiveGuards = async () => {
-  try {
+  let disposed = false;
+  const requests = new Set();
+  const fetchActiveGuards = async () => {
     const sessionToken = getSessionToken();
-
-    if (!sessionToken) return;
-
-    const response = await fetch(
-      `${API_BASE_URL}/guards/active`,
-      {
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-        },
+    if (!sessionToken || sessionToken !== getDashboardSessionToken(currentUser)) {
+      if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
+        setGuardDutyState({ identity: guardDutyIdentity, guards: [], hasSnapshot: false, status: "unavailable" });
       }
-    );
-
-    const data = await response.json();
-
-    setLiveActiveGuards(data.guards || []);
-  } catch (err) {
-    console.error("Failed loading active guards:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-  }
-};
-
-fetchActiveGuards();
-
-const interval = setInterval(fetchActiveGuards, 10000);
-
-return () => clearInterval(interval);
-}, [activeMenu, currentUser, authorizationReady]);
-const guardsOnDuty = liveActiveGuards.map((guard) => ({
-  full_name: guard.full_name,
-  site_name: guard.site_name,
-  check_in_time: guard.check_in_time,
-}));
-
+      return;
+    }
+    const controller = new AbortController();
+    requests.add(controller);
+    const deadline = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(`${API_BASE_URL}/guards/active`, {
+        headers: { Authorization: `Bearer ${sessionToken}` },
+        signal: controller.signal,
+      });
+      if (response.status === 401 || response.status === 403) {
+        if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
+          setGuardDutyState({ identity: guardDutyIdentity, guards: [], hasSnapshot: false, status: "unavailable" });
+        }
+        return;
+      }
+      const data = await response.json();
+      if (!response.ok || data.status !== "ok" || !Array.isArray(data.guards) ||
+          data.guards.some(row => row !== null && (typeof row !== "object" || Array.isArray(row)))) {
+        throw new Error("GUARD_DUTY_UNAVAILABLE");
+      }
+      if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
+        setGuardDutyState({ identity: guardDutyIdentity, guards: data.guards, hasSnapshot: true, status: "ready" });
+      }
+    } catch {
+      if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
+        setGuardDutyState(previous => previous?.identity === guardDutyIdentity && previous.hasSnapshot
+          ? { ...previous, status: "stale" }
+          : { identity: guardDutyIdentity, guards: [], hasSnapshot: false, status: "unavailable" });
+      }
+    } finally {
+      clearTimeout(deadline);
+      requests.delete(controller);
+    }
+  };
+  fetchActiveGuards();
+  const interval = setInterval(fetchActiveGuards, 10000);
+  return () => { disposed = true; clearInterval(interval); requests.forEach(controller => controller.abort()); };
+}, [activeMenu, currentUser, authorizationReady, guardDutyIdentity, pollingCapabilities.guards]);
 const [dashboardIncidents, setDashboardIncidents] = useState([]);
 const [systemStatus, setSystemStatus] = useState(null);
 const [resolvedIncidents, setResolvedIncidents] = useState([]);
@@ -2029,33 +2049,19 @@ const renderIncidentLocation = (incident) => {
           </div>
         </section>
 
-        <section style={{ marginBottom: "24px" }}>
-          <h2
-            style={{
-              marginBottom: "16px",
-              fontSize: "24px",
-              fontWeight: "700",
-              color: "#ffffff",
-            }}
-          >
-            Guards On Duty
-          </h2>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: "16px",
-            }}
-          >
-            {liveActiveGuards.length > 0 ? (
-              liveActiveGuards.map((guard, index) => (
-                <GuardStatus key={index} guard={guard} />
-              ))
-            ) : (
-              <GuardStatus guard={null} />
-            )}
+        <section className="guard-duty-section" aria-labelledby="guard-duty-title" aria-busy={guardDutyView.status === "loading"}>
+          <div className="guard-duty-heading">
+            <h2 id="guard-duty-title">Guards On Duty</h2>
+            <span className={`guard-duty-count${guardDutyView.status !== "ready" ? " guard-duty-count--unconfirmed" : guardDutyCount === 0 ? " guard-duty-count--zero" : ""}`}>
+              {guardDutyView.hasSnapshot ? `${guardDutyCount} On Duty${guardDutyView.status === "stale" ? " · Last confirmed" : ""}` : guardDutyView.status === "loading" ? "Loading…" : "Unavailable"}
+            </span>
           </div>
+          {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
+            {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
+          </p>}
+          {guardDutyView.hasSnapshot && <div className="guard-duty-grid">
+            {liveActiveGuards.length > 0 ? liveActiveGuards.map((guard, index) => <GuardStatus key={index} guard={guard} />) : <GuardStatus guard={null} />}
+          </div>}
         </section>
 
         <section
