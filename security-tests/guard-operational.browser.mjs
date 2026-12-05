@@ -18,7 +18,7 @@ test('Guard intelligence: active/off-duty causes, acknowledgement and notes, his
  try{
  await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});
- const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await page.setViewport({width:1440,height:1000});
+ const page=await browser.newPage();await page.emulateTimezone('Europe/Athens');await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await page.setViewport({width:1440,height:1000});
  await page.evaluateOnNewDocument(()=>{const original=window.setInterval.bind(window);window.syntheticDutyPolls=[];window.setInterval=(fn,ms,...a)=>ms===10000?(window.syntheticDutyPolls.push(()=>fn(...a)),-window.syntheticDutyPolls.length):original(fn,ms,...a);window.syntheticDutyTick=()=>{for(const fn of window.syntheticDutyPolls)fn()};localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-ONLY',user:{username:'synthetic.viewer',permissions:['dashboard.view','guards.view','guards.manage','sites.view'],company_id:1}}));});
  await page.setRequestInterception(true);page.on('pageerror',e=>errors.push(e.message));page.on('request',async r=>{
  if(r.url().startsWith(origin)||/^(data:|about:)/.test(r.url()))return r.continue();const url=new URL(r.url());if(url.hostname!=='synthetic-api.invalid'){external.push(url.origin);return r.abort()}
@@ -35,7 +35,7 @@ test('Guard intelligence: active/off-duty causes, acknowledgement and notes, his
   if(mode==='denied-text'){status=403;data='Forbidden'}
   if(hold)await new Promise(resolve=>pending.push(resolve));
  }
- else if(url.pathname==='/guards/operational/history') {data={status:'ok',items:[history()],next_cursor:null};if(historyMode==='error'){status=503;data={status:'error'}}}
+ else if(url.pathname==='/guards/operational/history') {data={status:'ok',items:[history()],next_cursor:null};if(historyMode==='denied'){status=403;data={status:'error'}}if(historyMode==='error'){status=503;data={status:'error'}}}
  else if(url.pathname.endsWith('/acknowledge')) {ack=true;data={status:'ok',action:{id:3}};assert.ok(JSON.parse(r.postData()).request_id);}
  else if(url.pathname.endsWith('/notes')) {noteText=JSON.parse(r.postData()).note;data={status:'ok',action:{id:4}};}
  else if(url.pathname==='/sites')data={status:'ok',sites:[{id:1,name:'Synthetic North Site',location:'Synthetic City',site_phone:'TEST-ONLY',guards_assigned:2,on_duty:1,active_guard:'Demo Guard Alpha',status_class:'normal',status_label:'Normal'}]};
@@ -57,11 +57,13 @@ test('Guard intelligence: active/off-duty causes, acknowledgement and notes, his
  const click=async text=>{const b=await page.$$('button');for(const e of b)if(await e.evaluate((el,t)=>el.textContent.trim()===t,text)){await e.click();return;}throw new Error('Missing button '+text);};
  await click('Acknowledge');await page.waitForFunction(()=>document.querySelector('.guard-history-entry').textContent.includes('Acknowledged')&&!document.querySelector('.guard-history-panel').getAttribute('aria-busy')?.includes('true'));
  assert.equal(severity,'critical');await click('Add Note');await page.type('.guard-history-panel textarea','<img src=x onerror=alert(1)> Synthetic note');await click('Save Note');await page.waitForFunction(()=>document.querySelector('.guard-history-entry').textContent.includes('Synthetic note'));assert.equal(await page.$$('.guard-history-entry img').then(x=>x.length),0);
+ await page.$eval('.guard-history-panel',e=>e.scrollTop=e.scrollHeight);await snap('history-actions');await page.$eval('.guard-history-panel',e=>e.scrollTop=0);
  for(const width of [320,390,1440]){await page.setViewport({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await snap('history-'+width);}
  await page.focus('.guard-history-panel textarea').catch(()=>{});for(let n=0;n<15;n++){await page.keyboard.press('Tab');assert.equal(await page.evaluate(()=>!!document.activeElement.closest('[role=dialog]')),true);}
  await page.select('.guard-history-filters select','critical');await click('Apply filters');await page.waitForFunction(()=>document.querySelector('.guard-history-panel').getAttribute('aria-busy')==='false');assert.ok(calls.some(c=>c.path==='/guards/operational/history'));
  await click('Close');await page.waitForFunction(()=>!document.querySelector('.guard-history-panel'));assert.equal(await page.evaluate(()=>document.activeElement.textContent.trim()),'View History');
  opStatus='unavailable';await tick();await tone('critical');await page.waitForFunction(()=>document.querySelector('.guard-operational-count--critical')?.textContent.includes('Last confirmed'));assert.ok(await page.$('.guard-operational-verification'));
+ historyMode='denied';await click('View History');await page.waitForFunction(()=>!document.querySelector('.guard-history-panel'));historyMode='ok';
  opStatus='ready';severity='attention';await tick();await tone('attention');severity='normal';await tick();await page.waitForFunction(()=>!document.querySelector('.guard-duty-card--attention,.guard-duty-card--critical'));
  await click('View History');await page.waitForSelector('.guard-history-entry');company=2;rows=[];await page.reload();await page.waitForFunction(()=>document.querySelector('.guard-duty-count')?.textContent==='0 On Duty');assert.equal(await page.$('.guard-history-panel'),null);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);checks.push('all 320–1440px widths no overflow','Critical remains after logout; On Duty count independent','acknowledgement never resolves; escaped persisted note','filter/history on demand; focus containment and restoration','unavailable assessment retains last confirmed Critical','tenant reload closes and clears history');

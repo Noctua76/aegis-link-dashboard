@@ -24,7 +24,7 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
     try {
     for(const [key,value] of Object.entries(selected))if(value)params.set(key,['from','to'].includes(key)?new Date(value).toISOString():value);
     if(cursor)params.set('cursor',cursor);
-    const data=await request('/guards/operational/history?'+params);if(mounted.current&&version===generation.current){setPage(old=>({...data,items:cursor?[...old.items,...data.items]:data.items}));setStatus('ready');}}
+    const data=await request('/guards/operational/history?'+params);if(!Array.isArray(data.items))throw new Error('invalid history');if(mounted.current&&version===generation.current){setPage(old=>({...data,items:cursor?[...old.items,...data.items]:data.items}));setStatus('ready');}}
     catch {if(mounted.current&&version===generation.current){setStatus('unavailable');setError('History could not be refreshed. Previously loaded entries are retained; they are not current verification.');}}
   },[query,request]);
   useEffect(()=>{load();},[load]); // explicit query changes only; history is never polled

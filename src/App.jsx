@@ -12,7 +12,7 @@ import "./App.css";
 import SiteCard from "./components/SiteCard";
 import GuardStatus from "./components/GuardStatus";
 import GuardOperationalHistory from "./components/GuardOperationalHistory";
-import { operationalView } from "./utils/guardOperational";
+import { operationalView, normalizeOperationalSnapshot } from "./utils/guardOperational";
 import { countGuardsOnDuty } from "./utils/guardDuty";
 import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
@@ -991,9 +991,10 @@ const response = await fetch(
         throw new Error("GUARD_DUTY_UNAVAILABLE");
       }
       if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
+        const operational = normalizeOperationalSnapshot(data.operational);
         setGuardDutyState(previous => ({ identity: guardDutyIdentity, guards: data.guards,
-          operational: data.operational?.status !== 'ready' && previous?.identity === guardDutyIdentity && previous.operational?.guards
-            ? { ...previous.operational, guards: previous.operational.guards.concat((data.operational?.guards || []).filter(row => !previous.operational.guards.some(old => old.guard_id === row.guard_id && old.site_id === row.site_id))), status: data.operational?.status || 'unavailable' } : data.operational,
+          operational: operational.status !== 'ready' && previous?.identity === guardDutyIdentity && previous.operational?.guards
+            ? { ...previous.operational, guards: previous.operational.guards.concat((operational.guards || []).filter(row => !previous.operational.guards.some(old => old.guard_id === row.guard_id && old.site_id === row.site_id))), status: operational.status } : operational,
           hasSnapshot: true, status: "ready" }));
       }
     } catch {

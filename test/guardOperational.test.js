@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { operationalView, operationalDuration, operationalDate } from '../src/utils/guardOperational.js';
+import { normalizeOperationalSnapshot, operationalView, operationalDuration, operationalDate } from '../src/utils/guardOperational.js';
 const cause=(id,severity)=>({id,severity,started_at:'2026-12-05T00:00:00Z'});
 test('guard association uses explicit identity across sites and max severity; off-duty Critical retained',()=>{
  const rows=[{guard_id:1,full_name:'Active',site_id:3},{site_id:2}];
@@ -12,4 +12,12 @@ test('unknown and stale metadata do not confirm healthy operation',()=>{
 });
 test('durations use absolute instants across overnight; unavailable timestamps remain unknown',()=>{
  assert.equal(operationalDuration('2026-12-05T23:30:00Z','2026-12-06T01:15:03Z'),'1h 45m 3s');assert.equal(operationalDate(null),'Unknown');assert.equal(operationalDuration('bad'),'Unknown');
+});
+
+test('malformed telemetry and missing metadata are unverified, never a healthy assertion',()=>{
+ for(const value of [null,{}, {status:'ready',guards:{}},{status:'ready',guards:[null]},{status:'ready',guards:[{guard_id:1,causes:[{severity:'normal'}]}]}])assert.equal(normalizeOperationalSnapshot(value).status,'unavailable');
+});
+
+test('last confirmed critical causes survive unavailable verification',()=>{
+ const v=operationalView([],{status:'unavailable',guards:[{guard_id:1,guard_name:'Off duty',causes:[cause(1,'critical')]}]});assert.equal(v.critical,1);assert.equal(v.rows.length,1);assert.equal(v.verified,false);
 });

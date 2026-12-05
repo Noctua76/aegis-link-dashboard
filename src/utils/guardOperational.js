@@ -1,5 +1,10 @@
+export function normalizeOperationalSnapshot(value) {
+  const valid = value && ['ready','stale','unavailable'].includes(value.status) && Array.isArray(value.guards) && value.guards.every(row => row && row.guard_id && Array.isArray(row.causes) && row.causes.every(c => c && c.id && ['critical','attention'].includes(c.severity) && Number.isFinite(Date.parse(c.started_at))));
+  return valid ? value : {status:'unavailable'};
+}
 // The backend owns severity; the client only joins explicit guard identities.
 export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
+  operational = normalizeOperationalSnapshot(operational);
   const verified = dutyStatus === 'ready' && operational?.status === 'ready';
   const map = new Map();
   for (const row of operational?.guards || []) {
