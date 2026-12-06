@@ -28,7 +28,7 @@ test('full Dashboard: accurate scoped guard cards, fixed site positions, stale/u
  let data={status:'ok'},status=200;
  if(url.pathname==='/auth/context')data={auth:{id:1,username:'synthetic.viewer',company_id:company,effective_company_id:company,tenant_context_company_id:company,role:'supervisor',permissions:allowed?['dashboard.view','guards.view','sites.view']:['dashboard.view']}};
  else if(url.pathname==='/guards/active'){
-  data={status:'ok',guards:structuredClone(rows)};
+  data={status:'ok',guards:structuredClone(rows),operational:{status:'ready',guards:[]}};
   if(mode==='error'){status=503;data={status:'error'}}
   if(mode==='malformed')data={status:'ok',guards:{}};
   if(mode==='denied'){status=403;data={status:'error'}}
