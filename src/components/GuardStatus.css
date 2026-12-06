@@ -81,3 +81,28 @@
 .guard-history-export label {display:flex;align-items:center;gap:8px;}
 .guard-history-panel .guard-history-export input[type=checkbox] {width:auto;flex-shrink:0;}
 .guard-history-export p {font-size:11px;color:#aab8ca;line-height:1.6;margin:10px 0 0;}
+
+/* Compact current-state cards; history retains the full timestamp/provenance view. */
+.guard-duty-grid {align-items:start;}
+.guard-duty-section .guard-duty-card {padding:14px;min-height:154px;align-self:start;}
+.guard-duty-card-top {margin-bottom:6px;}
+.guard-duty-card-identity {flex:0 0 auto;}
+.guard-duty-section .guard-operational-cause {margin-top:8px;padding-top:8px;}
+.guard-duty-section .guard-operational-cause .guard-active-cause-count {font-size:11px;color:#aab8ca;margin-top:2px;}
+.guard-duty-card .guard-shift-summary--compact {margin:8px 0 0;padding-top:8px;}
+.guard-duty-card .guard-shift-summary--compact .guard-shift-punctuality {display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:11px;}
+.guard-shift-summary--compact .guard-shift-punctuality>span {color:#aab8ca;}
+.guard-duty-card .guard-shift-summary--compact dl {display:grid;grid-template-columns:1fr;gap:3px;margin:6px 0 0;}
+.guard-shift-summary--compact dl>div {display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+.guard-shift-summary--compact dt {margin:0;font-size:11px;}
+.guard-shift-summary--compact dd {font-size:12px;font-variant-numeric:tabular-nums;}
+.guard-duty-card .guard-operational-button {margin-top:7px;padding:6px 10px;}
+.guard-duty-card .guard-duty-card-login {margin-top:9px;padding-top:8px;}
+.guard-history-filters {align-items:end;gap:10px;margin:14px 0;}
+.guard-history-filters input,.guard-history-filters select {height:36px;padding:7px 9px;font-size:12px;}
+.guard-history-filters>.guard-operational-button {justify-self:start;align-self:end;height:36px;padding:7px 12px;width:auto;font-size:12px;}
+.guard-history-export {padding:10px;margin:10px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;}
+.guard-history-export .guard-history-actions {margin:0;gap:8px;}
+.guard-history-export p {grid-column:1/-1;margin:0;font-size:11px;line-height:1.45;}
+@media(max-width:600px){.guard-history-export{grid-template-columns:1fr;}.guard-history-export .guard-history-actions{justify-self:start;}.guard-history-filters{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@media(max-width:600px){.guard-history-filters>label:nth-child(3),.guard-history-filters>label:nth-child(4){grid-column:1/-1;}}

@@ -1,7 +1,6 @@
 import GuardShiftSummary from './GuardShiftSummary';
-import { hasGuardOnDuty, guardLoginTime } from "../utils/guardDuty";
+import { hasGuardOnDuty } from "../utils/guardDuty";
 import "./GuardStatus.css";
-import { operationalDate, operationalDuration } from "../utils/guardOperational";
 
 function GuardIcon({ type }) {
   return (
@@ -29,20 +28,16 @@ function GuardStatus({ guard, operational, verified = true, onHistory }) {
         <p className="guard-duty-card-site"><GuardIcon type="site" /><span>{guard?.site_name || (onDuty ? "Site unavailable" : "None")}</span></p>
       </div>
       {cause && <div className="guard-operational-cause">
-        <p><strong>{cause.description}</strong>{cause.incident_id ? ` · Incident #${cause.incident_id}` : ''}</p>
-        <p>{onDuty ? 'On Duty' : 'No Duty'} · {cause.site_name || guard?.site_name}</p>
-        <p>Source start {operationalDate(cause.source_started_at)}</p>
-        <p>Observed {operationalDate(cause.observed_at || cause.started_at)}</p>
-        <p>Assessment age {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
-        {operational.causes.length > 1 && <p>+{operational.causes.length - 1} additional active {operational.causes.length === 2 ? 'cause' : 'causes'}</p>}
+        <p><strong>{cause.description}</strong>{cause.incident_id ? ` · Incident #${cause.incident_id}` : ''}{cause.site_name&&((cause.site_id!=null&&String(cause.site_id)!==String(guard?.site_id))||cause.site_name!==guard?.site_name)?` · ${cause.site_name}`:''}</p>
+        <p className="guard-active-cause-count">{operational.causes.length} active {operational.causes.length===1?'cause':'causes'}</p>
       </div>}
-      {onDuty&&<GuardShiftSummary shift={shift} compact/>}
+      {onDuty&&<GuardShiftSummary shift={shift} fallbackLogin={guard.check_in_time} compact/>}
       {!verified && <p className="guard-operational-verification">Operational assessment is not currently verified.</p>}
       {guard?.guard_id && onHistory && <button className="guard-operational-button" onClick={() => onHistory(guard.guard_id)}>View History</button>}
-      <div className="guard-duty-card-login">
+      {!onDuty&&<div className="guard-duty-card-login">
         <GuardIcon type="time" />
-        <span>Logged in <strong>{onDuty ? guardLoginTime(guard.check_in_time) : "—"}</strong></span>
-      </div>
+        <span>Logged in <strong>—</strong></span>
+      </div>}
     </article>
   );
 }

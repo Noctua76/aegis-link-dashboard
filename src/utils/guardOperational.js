@@ -45,3 +45,8 @@ export function operationalDuration(start, end = Date.now()) {
   if (!Number.isFinite(seconds)) return 'Unknown';
   return `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m ${seconds % 60}s`;
 }
+
+export function operationalTime24(value) {
+  if (!value || !Number.isFinite(new Date(value).getTime())) return 'Unknown';
+  return new Date(value).toLocaleTimeString(undefined, {hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+}

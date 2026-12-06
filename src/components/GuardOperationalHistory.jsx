@@ -47,15 +47,15 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
     try {const result=await request(`/guards/operational/history/${item.id}/actions?before=${encodeURIComponent(item.actions.at(-1)?.id||'')}`);if(mounted.current)setPage(old=>({...old,items:old.items.map(h=>h.id===item.id?{...h,actions:[...h.actions,...result.items],actions_more:!!result.next_cursor}:h)}));}
     catch {if(mounted.current)setError('Additional actions are unavailable.');}finally{if(mounted.current)setBusy(false);}
   }
-  async function exportReport(item=null,print=false) {
+  async function exportReport(item=null,show=false) {
     if(!canExport||exportBusy)return;
     const version=exportGeneration.current,controller=new AbortController();exportControllers.current.add(controller);
-    const preview=print?window.open('','_blank'):null;
-    if(print&&!preview){setError('Allow the secure PDF viewer popup to print the report.');exportControllers.current.delete(controller);return;}
+    const preview=show?window.open('','_blank'):null;
+    if(show&&!preview){setError('Allow the secure PDF viewer popup to show the report.');exportControllers.current.delete(controller);return;}
     if(preview){preview.opener=null;exportWindows.current.add(preview);}
     const deadline=setTimeout(()=>controller.abort(),60000);setExportBusy(true);setError('');
     try{
-      const params=new URLSearchParams({technical:String(technical),disposition:print?'inline':'attachment'});
+      const params=new URLSearchParams({technical:String(technical),disposition:show?'inline':'attachment'});
       if(!item)for(const [key,value] of Object.entries(query))if(value)params.set(key,['from','to'].includes(key)?new Date(value).toISOString():value);
       const path='/guards/operational/history/'+(item?`${item.id}/`:'')+'report/pdf?'+params;
       const response=await fetch(apiBase+path,{signal:controller.signal,headers:{Authorization:`Bearer ${token}`}});
@@ -64,9 +64,9 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
       if(!response.headers.get('content-type')?.includes('application/pdf'))throw new Error('The server did not return a valid PDF.');
       const blob=await response.blob();if(!mounted.current||version!==exportGeneration.current)return;
       const url=URL.createObjectURL(blob);exportUrls.current.add(url);
-      if(print)preview.location.replace(url);
+      if(show)preview.location.replace(url);
       else{const link=document.createElement('a');link.href=url;link.download=`Aegis-Link-Guard-Operational-${item?.id||'History'}.pdf`;document.body.append(link);link.click();link.remove();}
-      setTimeout(()=>{URL.revokeObjectURL(url);exportUrls.current.delete(url);},print?300000:1000);
+      setTimeout(()=>{URL.revokeObjectURL(url);exportUrls.current.delete(url);},show?300000:1000);
     }catch(error){preview?.close();if(mounted.current&&version===exportGeneration.current)setError(error.name==='AbortError'?'Report generation was interrupted. Retry safely.':error.message);}
     finally{clearTimeout(deadline);exportControllers.current.delete(controller);if(mounted.current&&version===exportGeneration.current)setExportBusy(false);}
   }
@@ -81,12 +81,12 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
         <label>To<input type="datetime-local" value={filters.to} min={filters.from||undefined} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
         <label>Severity<select value={filters.severity} onChange={e=>setFilters({...filters,severity:e.target.value})}><option value="">All</option><option value="normal">Normal</option><option value="attention">Attention</option><option value="critical">Critical</option></select></label>
         <label>Status<select value={filters.state} onChange={e=>setFilters({...filters,state:e.target.value})}><option value="">All</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
-        <button className="guard-operational-button" disabled={busy||status==='loading'}>Apply filters</button>
+        <button className="guard-operational-button" disabled={busy||status==='loading'}>Apply Filters</button>
       </form>
       {canExport&&<div className="guard-history-export">
         <label><input type="checkbox" checked={technical} onChange={e=>setTechnical(e.target.checked)} disabled={exportBusy}/>Include Technical Details appendix</label>
-        <div className="guard-history-actions"><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport()}>Download Report</button><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(null,true)}>Print Report</button></div>
-        <p>All authorized records matching the applied filters · maximum 50 records / 2,000 actions / 2 MB per report. Larger exports require narrower filters; no silent truncation. Print opens the secure PDF viewer.</p>
+        <div className="guard-history-actions"><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(null,true)}>Show Report</button><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport()}>Download PDF</button></div>
+        <p>Applied filters · Max 50 records / 2,000 actions / 2 MiB. Narrow filters for larger results; no truncation. Print from the PDF viewer.</p>
       </div>}
       {exportBusy&&<p role="status">Preparing secure PDF report…</p>}
       {initialGuard&&filters.guard_id&&<p>Guard #{initialGuard} · <button className="guard-operational-button" onClick={()=>{const all={...filters,guard_id:''};setFilters(all);setQuery(all);}}>All guards, including off duty</button></p>}
@@ -115,7 +115,7 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
         {item.actions_more&&<button className="guard-operational-button" disabled={busy} onClick={()=>moreActions(item)}>Load earlier actions</button>}
         {item.shift&&<p>Schedule basis: {item.shift.schedule_basis} · Receipt {item.shift.receipt_id||'Unknown'}. Existing punctuality tolerance: {item.shift.tolerance_seconds}s.</p>}
         </details>
-        {canExport&&<div className="guard-history-actions"><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(item)}>Download PDF</button><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(item,true)}>Print</button></div>}
+        {canExport&&<div className="guard-history-actions"><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(item,true)}>Show Report</button><button className="guard-operational-button" disabled={exportBusy||busy} onClick={()=>exportReport(item)}>Download PDF</button></div>}
         {canManage&&<div className="guard-history-actions">
           <button className="guard-operational-button" disabled={busy||!!item.acknowledged_at} onClick={()=>mutate(item,'acknowledge')}>{item.acknowledged_at?'Acknowledged':'Acknowledge'}</button>
           <button className="guard-operational-button" disabled={busy} onClick={()=>setNote({id:item.id,text:'',request_id:crypto.randomUUID()})}>Add Note</button>

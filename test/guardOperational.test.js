@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { retainOperationalSnapshot, normalizeOperationalSnapshot, operationalView, operationalDuration, operationalDate } from '../src/utils/guardOperational.js';
+import { retainOperationalSnapshot, normalizeOperationalSnapshot, operationalView, operationalDuration, operationalDate, operationalTime24 } from '../src/utils/guardOperational.js';
 const cause=(id,severity)=>({id,severity,started_at:'2026-12-05T00:00:00Z'});
 test('guard association uses explicit identity across sites and max severity; off-duty Critical retained',()=>{
  const rows=[{guard_id:1,full_name:'Active',site_id:3},{site_id:2}];
@@ -44,4 +44,8 @@ test('coverage summary remains tenant-scoped last-confirmed metadata on unavaila
 test('shift snapshots remain explicit per site; multiple sessions are not arbitrarily selected',()=>{
  const op={status:'ready',guards:[{guard_id:1,site_id:1,duty_sessions:[{session_id:10,site_id:1}],causes:[]},{guard_id:1,site_id:2,duty_sessions:[{session_id:20,site_id:2},{session_id:21,site_id:2}],causes:[]}]};
  const result=operationalView([{guard_id:1,site_id:2,full_name:'Synthetic'}],op);assert.equal(result.attention,0);assert.equal(result.rows[0].operational.duty_sessions.filter(s=>s.site_id===2).length,2);
+});
+
+test('compact operational times use 24-hour clock and retain Unknown without inventing timestamps',()=>{
+ assert.equal(operationalTime24(null),'Unknown');assert.equal(operationalTime24('bad'),'Unknown');assert.equal(operationalTime24('2026-12-06T19:47:10'), '19:47:10');
 });
