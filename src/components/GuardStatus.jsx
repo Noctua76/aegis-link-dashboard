@@ -28,8 +28,9 @@ function GuardStatus({ guard, operational, verified = true, onHistory }) {
       {cause && <div className="guard-operational-cause">
         <p><strong>{cause.description}</strong>{cause.incident_id ? ` · Incident #${cause.incident_id}` : ''}</p>
         <p>{onDuty ? 'On Duty' : 'No Duty'} · {cause.site_name || guard?.site_name}</p>
-        <p>Since {operationalDate(cause.started_at)}</p>
-        <p>Duration {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
+        <p>Source start {operationalDate(cause.source_started_at)}</p>
+        <p>Observed {operationalDate(cause.observed_at || cause.started_at)}</p>
+        <p>Assessment age {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
         {operational.causes.length > 1 && <p>+{operational.causes.length - 1} additional active {operational.causes.length === 2 ? 'cause' : 'causes'}</p>}
       </div>}
       {!verified && <p className="guard-operational-verification">Operational assessment is not currently verified.</p>}

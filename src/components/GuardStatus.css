@@ -55,3 +55,5 @@
 .guard-history-actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; }
 .guard-history-error { color:#ffb4bc; }
 @media(max-width:480px) { .guard-history-panel {padding:15px;} }
+
+.guard-duty-section .guard-coverage-notice {border-color:#b87824;background:#261c10;color:#f5b65e;}

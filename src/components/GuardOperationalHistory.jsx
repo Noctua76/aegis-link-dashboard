@@ -65,8 +65,11 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
         <h3>{item.guard_name} · {item.operational_state.replaceAll('_',' ').toUpperCase()}</h3>
         <p>{item.site_name} · Session {item.session_id||'Unknown'}{item.incident_id?` · Incident #${item.incident_id}`:''}</p>
         <p><strong>{item.description}</strong> · {item.reason_code}</p>
-        <p>Started {operationalDate(item.started_at)} · {item.ended_at?`Ended ${operationalDate(item.ended_at)}`:'Active'} · Duration {operationalDuration(item.started_at,item.ended_at||Date.now())}</p>
-        {item.source_started_at&&<p>Source time {operationalDate(item.source_started_at)} · observed history begins at activation or later</p>}
+        <p>Backend observed {operationalDate(item.observed_at || item.started_at)} · {item.ended_at?`Assessment ended ${operationalDate(item.ended_at)}`:'Active'} · Assessment duration {operationalDuration(item.started_at,item.ended_at||Date.now())}</p>
+        <p>Source start {operationalDate(item.source_started_at)} · Source end {operationalDate(item.source_ended_at)}</p>
+        <p>Actual source duration {typeof item.source_duration_seconds === 'number' ? `${item.source_duration_seconds}s` : 'Unknown — no authoritative completed interval'}{item.source_end_basis ? ` · ${item.source_end_basis.replaceAll('_',' ')}` : ''}</p>
+        <p>Outbox captured start {operationalDate(item.source_start_captured_at)} · end {operationalDate(item.source_end_captured_at)}</p>
+        <p>Backend assessment measures observation, not event duration or card visibility.</p>
         <p>Acknowledged {item.acknowledged_at?operationalDate(item.acknowledged_at):'No'}{item.resolution_reason?` · Resolution: ${item.resolution_reason}`:''}</p>
         <ol>{(item.actions||[]).map(a=><li key={a.id}>{operationalDate(a.at)} · {a.action} · {a.actor_name||'Backend source monitor'}{a.state?` · ${a.state}`:''}{a.note?`\n${a.note}`:''}</li>)}</ol>
         {item.actions_more&&<button className="guard-operational-button" disabled={busy} onClick={()=>moreActions(item)}>Load earlier actions</button>}

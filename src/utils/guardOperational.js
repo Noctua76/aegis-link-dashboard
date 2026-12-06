@@ -14,7 +14,7 @@ export function retainOperationalSnapshot(previous, incoming) {
     for(const cause of row.causes||[])causes.set(String(cause.id),cause);
     rows.set(key,{...row,causes:[...causes.values()]});
   }
-  return {...next,has_confirmed_snapshot:previous.has_confirmed_snapshot||previous.status==='ready'||!!previous.checked_at,guards:[...rows.values()]};
+  return {...next,coverage:next.coverage||previous.coverage,ambiguous_patrols:next.ambiguous_patrols??previous.ambiguous_patrols,has_confirmed_snapshot:previous.has_confirmed_snapshot||previous.status==='ready'||!!previous.checked_at,guards:[...rows.values()]};
 }
 // The backend owns severity; the client only joins explicit guard identities.
 export function operationalView(dutyRows, operational, dutyStatus = 'ready') {

@@ -34,3 +34,9 @@ test('initial stale assessment without any successful monitor check cannot claim
  const initial=retainOperationalSnapshot(null,{status:'stale',guards:[]});assert.equal(operationalView([],initial).hasConfirmation,false);
  const previous=retainOperationalSnapshot(null,{status:'ready',guards:[]});assert.equal(operationalView([],retainOperationalSnapshot(previous,{status:'unavailable'})).hasConfirmation,true);
 });
+
+test('coverage summary remains tenant-scoped last-confirmed metadata on unavailable refresh',()=>{
+ const previous=retainOperationalSnapshot(null,{status:'ready',guards:[],coverage:{status:'limited',ambiguous_patrols:2}});
+ assert.equal(retainOperationalSnapshot(previous,{status:'unavailable'}).coverage.ambiguous_patrols,2);
+ assert.equal(retainOperationalSnapshot(null,{status:'ready',guards:[],coverage:{status:'no_known_ambiguity',ambiguous_patrols:0}}).coverage.ambiguous_patrols,0);
+});
