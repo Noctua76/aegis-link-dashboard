@@ -77,3 +77,7 @@
 .guard-history-technical summary:focus-visible {outline:2px solid #9dbfe9;outline-offset:3px;}
 .guard-history-technical p {color:#aab8ca;font-size:12px;}
 @media(max-width:480px){.guard-history-card-heading{flex-wrap:wrap;}.guard-shift-summary dl,.guard-history-operational-times{grid-template-columns:1fr;}}
+.guard-history-export {padding:12px;border:1px solid #334357;border-radius:9px;margin:12px 0;}
+.guard-history-export label {display:flex;align-items:center;gap:8px;}
+.guard-history-panel .guard-history-export input[type=checkbox] {width:auto;flex-shrink:0;}
+.guard-history-export p {font-size:11px;color:#aab8ca;line-height:1.6;margin:10px 0 0;}

@@ -2058,7 +2058,7 @@ const renderIncidentLocation = (incident) => {
           </div>
         </section>
 
-        {guardHistory?.identity === guardDutyIdentity && pollingCapabilities.guards && <GuardOperationalHistory key={guardDutyIdentity} apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} initialGuard={guardHistory.guardId} canManage={canManageGuardOperations} onClose={()=>setGuardHistory(null)}/>}
+        {guardHistory?.identity === guardDutyIdentity && pollingCapabilities.guards && <GuardOperationalHistory key={guardDutyIdentity} apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} initialGuard={guardHistory.guardId} canManage={canManageGuardOperations} canExport={hasPermission('exports.view') && !isReadOnlyAccess && !isTenantReadOnly} onClose={()=>setGuardHistory(null)}/>}
         <section className="guard-duty-section" aria-labelledby="guard-duty-title" aria-busy={guardDutyView.status === "loading"}>
           <div className="guard-duty-heading">
             <h2 id="guard-duty-title">Guards On Duty</h2>
