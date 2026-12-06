@@ -1,3 +1,4 @@
+import GuardShiftSummary from './GuardShiftSummary';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import SettingsOverlay from './SettingsOverlay';
 import { operationalDate, operationalDuration } from '../utils/guardOperational';
@@ -62,17 +63,26 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
       {status==='unavailable'&&<button className="guard-operational-button" onClick={()=>load()}>Retry</button>}
       {status==='ready'&&!page.items.length&&<p>No recorded states match these filters. No history is inferred before activation.</p>}
       {page.items.map(item=><article key={item.id} className={`guard-history-entry guard-history-entry--${item.severity}`}>
-        <h3>{item.guard_name} · {item.operational_state.replaceAll('_',' ').toUpperCase()}</h3>
-        <p>{item.site_name} · Session {item.session_id||'Unknown'}{item.incident_id?` · Incident #${item.incident_id}`:''}</p>
-        <p><strong>{item.description}</strong> · {item.reason_code}</p>
+        <div className="guard-history-card-heading"><div><h3>{item.guard_name}</h3><p>{item.site_name}</p></div><span className="guard-history-state">{item.operational_state.replaceAll('_',' ').toUpperCase()}</span></div>
+        <p className="guard-history-event"><strong>{item.description}</strong> · {item.ended_at?'Completed assessment':'Active assessment'}</p>
+        {item.reason_code==='DUTY_SESSION'?<GuardShiftSummary shift={item.shift}/>:<dl className="guard-history-operational-times">
+          <div><dt>Event start</dt><dd>{operationalDate(item.source_started_at)}</dd></div>
+          <div><dt>Event end</dt><dd>{operationalDate(item.source_ended_at)}</dd></div>
+          <div><dt>{item.source_ended_at?'Event duration':'Time since source start'}</dt><dd>{item.source_started_at&&(item.source_ended_at||!item.ended_at)?operationalDuration(item.source_started_at,item.source_ended_at||Date.now()):'Unknown'}</dd></div>
+        </dl>}
+        <p>Acknowledged {item.acknowledged_at?operationalDate(item.acknowledged_at):'No'}{item.resolution_reason?` · Resolution: ${item.resolution_reason}`:''}</p>
+        <details className="guard-history-technical"><summary>Technical Details</summary>
+        <p>Session {item.session_id||'Unknown'} · Source {item.source_type||'Unknown'} / {item.source_key||'Unknown'}{item.incident_id?` · Incident #${item.incident_id}`:''} · {item.reason_code}</p>
         <p>Backend observed {operationalDate(item.observed_at || item.started_at)} · {item.ended_at?`Assessment ended ${operationalDate(item.ended_at)}`:'Active'} · Assessment duration {operationalDuration(item.started_at,item.ended_at||Date.now())}</p>
         <p>Source start {operationalDate(item.source_started_at)} · Source end {operationalDate(item.source_ended_at)}</p>
         <p>Actual source duration {typeof item.source_duration_seconds === 'number' ? `${item.source_duration_seconds}s` : 'Unknown — no authoritative completed interval'}{item.source_end_basis ? ` · ${item.source_end_basis.replaceAll('_',' ')}` : ''}</p>
+        <p>Source timestamp basis: {item.source_start_basis||'Unknown'} · End basis: {item.source_end_basis||'Unknown'}</p>
         <p>Outbox captured start {operationalDate(item.source_start_captured_at)} · end {operationalDate(item.source_end_captured_at)}</p>
         <p>Backend assessment measures observation, not event duration or card visibility.</p>
-        <p>Acknowledged {item.acknowledged_at?operationalDate(item.acknowledged_at):'No'}{item.resolution_reason?` · Resolution: ${item.resolution_reason}`:''}</p>
         <ol>{(item.actions||[]).map(a=><li key={a.id}>{operationalDate(a.at)} · {a.action} · {a.actor_name||'Backend source monitor'}{a.state?` · ${a.state}`:''}{a.note?`\n${a.note}`:''}</li>)}</ol>
         {item.actions_more&&<button className="guard-operational-button" disabled={busy} onClick={()=>moreActions(item)}>Load earlier actions</button>}
+        {item.shift&&<p>Schedule basis: {item.shift.schedule_basis} · Receipt {item.shift.receipt_id||'Unknown'}. Existing punctuality tolerance: {item.shift.tolerance_seconds}s.</p>}
+        </details>
         {canManage&&<div className="guard-history-actions">
           <button className="guard-operational-button" disabled={busy||!!item.acknowledged_at} onClick={()=>mutate(item,'acknowledge')}>{item.acknowledged_at?'Acknowledged':'Acknowledge'}</button>
           <button className="guard-operational-button" disabled={busy} onClick={()=>setNote({id:item.id,text:'',request_id:crypto.randomUUID()})}>Add Note</button>
