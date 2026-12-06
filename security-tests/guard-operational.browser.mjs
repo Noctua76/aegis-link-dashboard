@@ -9,7 +9,7 @@ import {createServer} from 'vite';
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=fileURLToPath(new URL('..',import.meta.url));
 const output=process.env.AEGIS_OPERATIONAL_SCREENSHOTS;
-const sample=[{site_id:1,site_name:'North Gate',guard_id:11,full_name:'Demo Guard Alpha',check_in_time:'2026-12-05T07:30:00'},{site_id:2,site_name:'West Reception',guard_id:null,full_name:null,check_in_time:null},{site_id:3,site_name:'Logistics Centre',guard_id:12,full_name:'Demo Guard Beta',check_in_time:'2026-12-05T08:15:00'}];
+const sample=[{site_id:1,site_name:'North Gate',guard_id:11,full_name:'Demo Guard Alpha',check_in_time:'2026-12-05T07:47:10'},{site_id:2,site_name:'West Reception',guard_id:null,full_name:null,check_in_time:null},{site_id:3,site_name:'Logistics Centre',guard_id:12,full_name:'Demo Guard Beta',check_in_time:'2026-12-05T08:15:00'}];
 test('Guard intelligence: active/off-duty causes, acknowledgement and notes, history filters, tenant reset, responsive real Chromium',{timeout:120000},async()=>{
  const cacheDir=fs.mkdtempSync(path.join(os.tmpdir(),'aegis-duty-'));
  const entry=`import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);`;
