@@ -23,7 +23,8 @@ export function operationalView(dutyRows, operational, dutyStatus = 'ready') {
   const map = new Map();
   for (const row of operational?.guards || []) {
     if (!row?.guard_id) continue;
-    const prior = map.get(String(row.guard_id)) || { ...row, causes: [] };
+    const prior = map.get(String(row.guard_id)) || { ...row, causes: [], duty_sessions: [] };
+    prior.duty_sessions=[...prior.duty_sessions,...(row.duty_sessions||[])].filter((s,i,all)=>all.findIndex(x=>String(x.session_id)===String(s.session_id))===i);
     prior.causes = [...prior.causes, ...(row.causes || [])].filter((c, i, all) => all.findIndex(x => String(x.id) === String(c.id)) === i);
     prior.causes.sort((a,b) => (a.severity === 'critical' ? 0 : 1) - (b.severity === 'critical' ? 0 : 1) || String(a.started_at).localeCompare(String(b.started_at)));
     prior.severity = prior.causes.some(c => c.severity === 'critical') ? 'critical' : prior.causes.length ? 'attention' : 'normal';

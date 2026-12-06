@@ -57,3 +57,27 @@
 @media(max-width:480px) { .guard-history-panel {padding:15px;} }
 
 .guard-duty-section .guard-coverage-notice {border-color:#b87824;background:#261c10;color:#f5b65e;}
+
+.guard-history-card-heading {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;}
+.guard-history-card-heading h3 {margin-bottom:3px;}
+.guard-history-state {font-size:11px;font-weight:750;letter-spacing:.04em;color:#d9e3ed;flex-shrink:0;}
+.guard-history-entry--attention .guard-history-state {color:#f5b65e;}
+.guard-history-entry--critical .guard-history-state {color:#ff8490;}
+.guard-history-entry .guard-history-event {margin:14px 0 10px;font-size:14px;}
+.guard-shift-summary {margin:12px 0;padding:12px;background:#0d1520;border:1px solid #334357;border-radius:9px;min-width:0;}
+.guard-shift-summary dl,.guard-history-operational-times {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:10px 18px;margin:12px 0;}
+.guard-shift-summary dl div,.guard-history-operational-times div {min-width:0;}
+.guard-shift-summary dt,.guard-history-operational-times dt {font-size:11px;color:#aab8ca;margin-bottom:3px;}
+.guard-shift-summary dd,.guard-history-operational-times dd {font-size:13px;margin:0;color:#e5edf7;overflow-wrap:anywhere;}
+.guard-duty-card .guard-shift-summary {background:transparent;padding:10px 0 0;border:0;border-top:1px solid #46505c;border-radius:0;}
+.guard-duty-card .guard-shift-summary dl {grid-template-columns:1fr;margin:8px 0;}
+.guard-history-entry .guard-shift-context,.guard-duty-section .guard-shift-context {font-size:11px;color:#aab8ca;}
+.guard-history-technical {margin-top:14px;padding-top:12px;border-top:1px solid #334357;}
+.guard-history-technical summary {cursor:pointer;font-size:12px;font-weight:650;color:#b9cee8;padding:4px 0;}
+.guard-history-technical summary:focus-visible {outline:2px solid #9dbfe9;outline-offset:3px;}
+.guard-history-technical p {color:#aab8ca;font-size:12px;}
+@media(max-width:480px){.guard-history-card-heading{flex-wrap:wrap;}.guard-shift-summary dl,.guard-history-operational-times{grid-template-columns:1fr;}}
+.guard-history-export {padding:12px;border:1px solid #334357;border-radius:9px;margin:12px 0;}
+.guard-history-export label {display:flex;align-items:center;gap:8px;}
+.guard-history-panel .guard-history-export input[type=checkbox] {width:auto;flex-shrink:0;}
+.guard-history-export p {font-size:11px;color:#aab8ca;line-height:1.6;margin:10px 0 0;}

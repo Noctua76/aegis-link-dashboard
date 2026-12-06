@@ -1,3 +1,4 @@
+import GuardShiftSummary from './GuardShiftSummary';
 import { hasGuardOnDuty, guardLoginTime } from "../utils/guardDuty";
 import "./GuardStatus.css";
 import { operationalDate, operationalDuration } from "../utils/guardOperational";
@@ -13,13 +14,15 @@ function GuardIcon({ type }) {
 function GuardStatus({ guard, operational, verified = true, onHistory }) {
   const onDuty = hasGuardOnDuty(guard);
   const cause = operational?.causes?.[0];
+  const sessions=(operational?.duty_sessions||[]).filter(s=>String(s.site_id)===String(guard?.site_id));
+  const shift=sessions.length===1?sessions[0]:null;
   const severity = cause ? operational.severity : 'normal';
   const tone = severity !== 'normal' ? severity : !verified ? 'unknown' : onDuty ? 'on' : 'off';
   return (
     <article className={`guard-status-card guard-duty-card guard-duty-card--${tone}`}>
       <div className="guard-duty-card-top">
         <span className="guard-duty-card-icon"><GuardIcon /></span>
-        <span className="guard-duty-card-badge"><span aria-hidden="true" />{severity !== "normal" ? severity.toUpperCase() : onDuty ? "ON DUTY" : "NO DUTY"}</span>
+        <span className="guard-duty-card-badge"><span aria-hidden="true" />{severity !== "normal" ? `${onDuty?"ON DUTY":"NO DUTY"} · ${severity.toUpperCase()}` : onDuty ? "ON DUTY" : "NO DUTY"}</span>
       </div>
       <div className="guard-duty-card-identity">
         <h3>{onDuty ? guard.full_name : guard?.display_name || "No guard on duty"}</h3>
@@ -33,6 +36,7 @@ function GuardStatus({ guard, operational, verified = true, onHistory }) {
         <p>Assessment age {operationalDuration(cause.started_at)}{cause.acknowledged_at ? ' · Acknowledged' : ''}</p>
         {operational.causes.length > 1 && <p>+{operational.causes.length - 1} additional active {operational.causes.length === 2 ? 'cause' : 'causes'}</p>}
       </div>}
+      {onDuty&&<GuardShiftSummary shift={shift} compact/>}
       {!verified && <p className="guard-operational-verification">Operational assessment is not currently verified.</p>}
       {guard?.guard_id && onHistory && <button className="guard-operational-button" onClick={() => onHistory(guard.guard_id)}>View History</button>}
       <div className="guard-duty-card-login">

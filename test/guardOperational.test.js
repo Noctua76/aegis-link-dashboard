@@ -40,3 +40,8 @@ test('coverage summary remains tenant-scoped last-confirmed metadata on unavaila
  assert.equal(retainOperationalSnapshot(previous,{status:'unavailable'}).coverage.ambiguous_patrols,2);
  assert.equal(retainOperationalSnapshot(null,{status:'ready',guards:[],coverage:{status:'no_known_ambiguity',ambiguous_patrols:0}}).coverage.ambiguous_patrols,0);
 });
+
+test('shift snapshots remain explicit per site; multiple sessions are not arbitrarily selected',()=>{
+ const op={status:'ready',guards:[{guard_id:1,site_id:1,duty_sessions:[{session_id:10,site_id:1}],causes:[]},{guard_id:1,site_id:2,duty_sessions:[{session_id:20,site_id:2},{session_id:21,site_id:2}],causes:[]}]};
+ const result=operationalView([{guard_id:1,site_id:2,full_name:'Synthetic'}],op);assert.equal(result.attention,0);assert.equal(result.rows[0].operational.duty_sessions.filter(s=>s.site_id===2).length,2);
+});
