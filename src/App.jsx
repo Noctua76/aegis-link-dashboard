@@ -2737,7 +2737,15 @@ const renderIncidentLocation = (incident) => {
 )}
 
 {activeMenu === "Analytics" && canRenderMenu("Analytics") && (
-<Analytics/>
+<Analytics
+  key={JSON.stringify([
+    getDashboardSessionToken(currentUser),
+    currentUser?.user?.effective_company_id,
+    currentUser?.user?.tenant_context_company_id,
+    currentUser?.user?.permissions
+  ])}
+  token={getDashboardSessionToken(currentUser)}
+canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOnly}/>
 )}
         
 {activeMenu === "System Status" && canRenderMenu("System Status") && (
