@@ -192,3 +192,471 @@
 .readiness-card.high strong {
   color: #22c55e;
 }
+
+/* =========================================
+   AEGIS LINK — SITE OPERATIONAL ANALYTICS
+   ========================================= */
+
+.site-analytics {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+  color: #e5e7eb;
+}
+
+.site-analytics * {
+  box-sizing: border-box;
+}
+
+.site-analytics .analytics-header {
+  margin: 0 0 4px;
+}
+
+.site-analytics .analytics-header h1 {
+  font-size: 30px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+}
+
+.site-analytics .analytics-header p {
+  color: #94a3b8;
+  line-height: 1.5;
+  margin-bottom: 0;
+}
+
+/* Toolbar */
+
+.site-analytics .analytics-toolbar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: #111827;
+  border: 1px solid #293548;
+  border-radius: 14px;
+  padding: 16px;
+}
+
+.site-analytics .analytics-toolbar label,
+.site-analytics .analytics-chart-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: #94a3b8;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.site-analytics .analytics-toolbar label {
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 320px;
+}
+
+.site-analytics button,
+.site-analytics select {
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid #374151;
+  background: #1e293b;
+  color: #e5e7eb;
+  font: inherit;
+  font-size: 13px;
+}
+
+.site-analytics button {
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease;
+}
+
+.site-analytics button:hover:not(:disabled) {
+  background: #253449;
+  border-color: #64748b;
+}
+
+.site-analytics button:focus-visible,
+.site-analytics select:focus-visible,
+.site-analytics summary:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 3px;
+}
+
+.site-analytics button:disabled,
+.site-analytics select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.site-analytics .analytics-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.site-analytics .analytics-periods button.selected {
+  background: #1e3a5f;
+  border-color: #60a5fa;
+  color: #bfdbfe;
+}
+
+/* Site selection */
+
+.site-analytics .analytics-sites-list {
+  display: grid;
+  grid-template-columns:
+    repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+  gap: 12px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.site-analytics .analytics-site {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  gap: 9px;
+  padding: 15px;
+  background: #151f2e;
+  border: 1px solid #334155;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+
+.site-analytics .analytics-site.selected {
+  background: #172c40;
+  border-color: #60a5fa;
+}
+
+.site-analytics .analytics-site strong {
+  font-size: 16px;
+  color: #f1f5f9;
+  margin-bottom: 4px;
+}
+
+.site-analytics .analytics-site span {
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+/* Selected site */
+
+.site-analytics .analytics-site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.site-analytics .analytics-site-header h2 {
+  margin: 0;
+  font-size: 25px;
+  color: #f8fafc;
+}
+
+.site-analytics .analytics-site-header span {
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+/* Main indicator cards */
+
+.site-analytics .analytics-overview {
+  display: grid;
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.site-analytics .analytics-card,
+.site-analytics .analytics-table-card {
+  min-width: 0;
+  margin: 0;
+  background: #111827;
+  border: 1px solid #293548;
+  border-radius: 14px;
+  padding: 18px;
+}
+
+.site-analytics .analytics-card {
+  min-height: 108px;
+}
+
+.site-analytics .analytics-card span {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.site-analytics .analytics-card strong {
+  font-size: 27px;
+  font-weight: 700;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.site-analytics .analytics-table-card h3 {
+  margin: 0 0 18px;
+  font-size: 18px;
+  font-weight: 650;
+  color: #f1f5f9;
+}
+
+/* Dynamic chart */
+
+.site-analytics .analytics-trend-container,
+.site-analytics .analytics-chart {
+  width: 100%;
+  min-width: 0;
+}
+
+.site-analytics .analytics-chart-controls {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 15px;
+}
+
+.site-analytics .analytics-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.site-analytics .analytics-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.site-analytics .analytics-chart-legend i {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.site-analytics .analytics-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #0d1522;
+  border-radius: 10px;
+}
+
+.site-analytics .analytics-chart-svg circle:hover {
+  stroke: #ffffff;
+  stroke-width: 2px;
+}
+
+/* Operational metric panels */
+
+.site-analytics .analytics-detail-grid {
+  display: grid;
+  grid-template-columns:
+    repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.site-analytics .analytics-detail-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid #273244;
+}
+
+.site-analytics .analytics-detail-row:last-child {
+  border-bottom: 0;
+}
+
+.site-analytics .analytics-detail-row span {
+  color: #cbd5e1;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.site-analytics .analytics-detail-row strong {
+  flex-shrink: 0;
+  color: #f8fafc;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Patrol performance */
+
+.site-analytics .analytics-patrol-card {
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #334155;
+  border-radius: 11px;
+  background: #151f2e;
+}
+
+.site-analytics .analytics-patrol-card h4 {
+  margin: 0 0 8px;
+  color: #93c5fd;
+  font-size: 13px;
+  letter-spacing: 0.6px;
+}
+
+/* Technical information */
+
+.site-analytics .analytics-note {
+  color: #94a3b8;
+  font-size: 12px;
+  line-height: 1.65;
+  margin-top: 13px;
+}
+
+.site-analytics details summary {
+  cursor: pointer;
+  color: #93c5fd;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.site-analytics details p {
+  color: #cbd5e1;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.site-analytics .analytics-chart-data {
+  margin-top: 15px;
+  padding-top: 12px;
+  border-top: 1px solid #334155;
+}
+
+.site-analytics .analytics-chart-table-wrap {
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.site-analytics .analytics-chart-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+
+.site-analytics .analytics-chart-table-wrap th,
+.site-analytics .analytics-chart-table-wrap td {
+  padding: 10px;
+  border-bottom: 1px solid #273244;
+  white-space: nowrap;
+}
+
+.site-analytics .analytics-chart-table-wrap th {
+  color: #94a3b8;
+}
+
+.site-analytics [role="alert"] {
+  padding: 14px;
+  color: #fecaca;
+  background: #371c24;
+  border: 1px solid #7f1d1d;
+  border-radius: 10px;
+}
+
+/* Responsive layout */
+
+@media (max-width: 1100px) {
+  .site-analytics .analytics-overview {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .site-analytics {
+    gap: 14px;
+  }
+
+  .site-analytics .analytics-toolbar {
+    align-items: stretch;
+    padding: 12px;
+  }
+
+  .site-analytics .analytics-toolbar label {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .site-analytics .analytics-periods {
+    flex: 1 1 100%;
+  }
+
+  .site-analytics .analytics-periods button {
+    flex: 1;
+  }
+
+  .site-analytics .analytics-detail-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .site-analytics .analytics-card,
+  .site-analytics .analytics-table-card {
+    padding: 14px;
+  }
+
+  .site-analytics .analytics-card strong {
+    font-size: 23px;
+  }
+
+  .site-analytics .analytics-header h1 {
+    font-size: 25px;
+  }
+
+  .site-analytics .analytics-site-header h2 {
+    font-size: 21px;
+  }
+}
+
+@media (max-width: 360px) {
+  .site-analytics .analytics-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Site Analytics Report Actions */
+
+.site-analytics .analytics-report-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.site-analytics .analytics-report-actions button {
+  min-height: 38px;
+  padding: 8px 14px;
+}
+
+.site-analytics .analytics-report-actions span {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+.site-analytics .analytics-report-actions [role="alert"] {
+  flex-basis: 100%;
+  margin: 0;
+}

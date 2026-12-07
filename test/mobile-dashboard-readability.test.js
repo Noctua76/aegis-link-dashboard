@@ -41,48 +41,56 @@ test("Admin Audit Logs uses page-scoped mobile title spacing without changing it
   );
 });
 
-test("Analytics mobile index pairs every existing value with an explicit label", () => {
-  for (const label of [
-    "Company",
-    "Alerts",
-    "Guards",
-    "Shifts",
-    "Ratio",
-    "Risk",
-    "Readiness",
-    "Fatigue",
+test("Site Analytics pairs operational values with explicit labels", () => {
+  for (const [label, field] of [
+    ["Guards", "assigned_guards"],
+    ["Required shifts", "required_shifts"],
+    ["Active incidents", "active_incidents"],
   ]) {
     assert.match(
       analyticsSource,
-      new RegExp(`<span className="analytics-mobile-label">${label}<\\/span>`)
+      new RegExp(
+        `${label}:\\s*\\{number\\(item\\.${field}\\)\\}`
+      )
     );
   }
 
-  assert.match(analyticsSource, /analytics\?\.company\?\.total_sites \?\? "No Data"/);
-  assert.match(analyticsSource, /analytics\?\.alerts\?\.count \?\? "No Data"/);
-  assert.match(analyticsSource, /analytics\?\.readiness\?\.assigned_guards \?\? "No Data"/);
-  assert.match(analyticsSource, /analytics\?\.readiness\?\.required_shifts \?\? "No Data"/);
-  assert.match(analyticsSource, /analytics\?\.readiness\?\.ratio \?\? "No Data"/);
-  assert.match(analyticsSource, /\{riskLevel\}/);
-  assert.match(analyticsSource, /\{readinessLevel\}/);
-  assert.match(analyticsSource, /\{fatigueLevel\}/);
+  for (const label of [
+    "Assigned Guards",
+    "Currently On Duty",
+    "Required Shifts",
+    "Active Incidents",
+  ]) {
+    assert.match(
+      analyticsSource,
+      new RegExp(`label="${label}"`)
+    );
+  }
+
+  assert.match(
+    analyticsSource,
+    /<span>\{label\}<\/span>\s*<strong>\{number\(value, suffix\)\}<\/strong>/
+  );
+
+  assert.match(analyticsSource, /return "No Data"/);
 });
 
-test("Analytics labels are mobile-only while the desktop header remains intact", () => {
-  assert.match(analyticsCss, /\.analytics-mobile-label\s*\{\s*display:\s*none;/s);
+test("Site Analytics retains labelled cards and responsive layout", () => {
+  assert.match(analyticsSource, /className="analytics-sites-list"/);
+  assert.match(analyticsSource, /className="analytics-overview"/);
+  assert.match(analyticsSource, /className="analytics-detail-grid"/);
+
+  assert.match(analyticsSource, /<h2>\{site\.site_name\}<\/h2>/);
+  assert.match(analyticsSource, /<SiteAnalyticsChart\b/);
+
+  assert.match(analyticsCss, /\.analytics-sites-list\b/);
+  assert.match(analyticsCss, /\.analytics-detail-grid\b/);
+
   assert.match(
     analyticsCss,
-    /\.analytics-metric-cell > \.badge\s*\{[^}]*width:\s*100%;/s
+    /@media \(max-width: 900px\)[\s\S]*?\.analytics-overview\s*\{[^}]*grid-template-columns:/s
   );
-  assert.match(
-    analyticsCss,
-    /@media \(max-width: 900px\)[\s\S]*?\.analytics-mobile-label\s*\{[^}]*display:\s*inline;/s
-  );
-  assert.match(
-    analyticsCss,
-    /@media \(max-width: 900px\)[\s\S]*?\.analytics-metric-cell > \.badge\s*\{[^}]*width:\s*auto;/s
-  );
-  assert.match(analyticsSource, /analytics-row analytics-row-head/);
-  assert.match(analyticsSource, /<span>Company<\/span>[\s\S]*<span>Fatigue<\/span>/);
-  assert.equal((analyticsSource.match(/analytics\/summary/g) || []).length, 1);
+
+  assert.match(analyticsSource, /\/analytics\/sites/);
+  assert.doesNotMatch(analyticsSource, /\/analytics\/summary/);
 });
