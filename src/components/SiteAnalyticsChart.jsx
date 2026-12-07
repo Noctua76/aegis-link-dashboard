@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 const SERIES = [
+  { key: "panic_incidents", label: "Recorded incidents", color: "#a78bfa" },
   {
     key: "critical",
     label: "Critical",
@@ -21,7 +22,7 @@ const SERIES = [
 function metricValue(point, key) {
   if (
     !point ||
-    point.data_status === "unavailable" ||
+    (point.data_status === "unavailable" && key !== "panic_incidents") ||
     point[key] === null ||
     point[key] === undefined ||
     point[key] === ""
@@ -277,7 +278,7 @@ export default function SiteAnalyticsChart({ data }) {
       )}
 
       <p className="analytics-note">
-        Recorded assessment starts only.
+        Recorded incidents by source date; other series are recorded assessment starts.
         Missing historical periods are not treated as zero.
         The current day may be incomplete.
       </p>

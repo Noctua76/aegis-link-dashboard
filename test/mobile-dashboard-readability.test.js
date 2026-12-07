@@ -44,8 +44,7 @@ test("Admin Audit Logs uses page-scoped mobile title spacing without changing it
 test("Site Analytics pairs operational values with explicit labels", () => {
   for (const [label, field] of [
     ["Guards", "assigned_guards"],
-    ["Required shifts", "required_shifts"],
-    ["Active incidents", "active_incidents"],
+    ["Total incidents", "total_incidents"],
   ]) {
     assert.match(
       analyticsSource,
@@ -57,9 +56,9 @@ test("Site Analytics pairs operational values with explicit labels", () => {
 
   for (const label of [
     "Assigned Guards",
-    "Currently On Duty",
-    "Required Shifts",
-    "Active Incidents",
+    "Guard Performance Score",
+    "Shift Coverage Rate",
+    "Total Incidents",
   ]) {
     assert.match(
       analyticsSource,
@@ -73,6 +72,9 @@ test("Site Analytics pairs operational values with explicit labels", () => {
   );
 
   assert.match(analyticsSource, /return "No Data"/);
+  assert.doesNotMatch(analyticsSource, /Currently On Duty|Active Incidents|Current Operational Overview/);
+  assert.match(analyticsSource,/\/analytics\/sites\?days=\$\{days\}/);
+  assert.match(analyticsSource,/overviewState\?\.days === days/);
 });
 
 test("Site Analytics retains labelled cards and responsive layout", () => {
