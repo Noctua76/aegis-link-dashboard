@@ -96,3 +96,22 @@ test("Site Analytics retains labelled cards and responsive layout", () => {
   assert.match(analyticsSource, /\/analytics\/sites/);
   assert.doesNotMatch(analyticsSource, /\/analytics\/summary/);
 });
+
+test("site assessment is selected-site only, score evidence is not fabricated, and details use dialogs",()=>{
+  const summary=fs.readFileSync(path.join(root,"src/components/SiteAssessmentSummary.jsx"),"utf8");
+  const chart=fs.readFileSync(path.join(root,"src/components/SiteAnalyticsChart.jsx"),"utf8");
+  assert.match(analyticsSource,/<SiteAssessmentSummary assessment=\{assessment\} siteName=\{site\.site_name\} days=\{days\}/);
+  assert.match(summary,/assessment\?\.assessment_components/);
+  assert.match(summary,/validScore\(score\)/);
+  assert.match(summary,/Not Applicable/);
+  assert.match(summary,/No Data/);
+  assert.match(summary,/risk\?\.priorities/);
+  assert.match(analyticsSource,/<dialog ref=\{dialog\}/);
+  assert.match(analyticsSource,/showModal\(\)/);
+  assert.match(analyticsSource,/analytics-balanced-grid" key=\{detailKey\}/);
+  assert.match(analyticsCss,/\.analytics-balanced-grid\s*\{[^}]*align-items:\s*stretch/);
+  assert.match(analyticsCss,/\.analytics-patrol-full-width\s*\{\s*grid-column:\s*1 \/ -1/);
+  assert.match(analyticsSource,/Known final outcomes/);
+  assert.match(analyticsSource,/Verified Completion Rate/);
+  assert.match(chart,/SERIES\.map\(series => <th key=\{series\.key\}>\{series\.label\}<\/th>\)/);
+});

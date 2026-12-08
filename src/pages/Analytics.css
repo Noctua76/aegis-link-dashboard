@@ -660,3 +660,98 @@
   flex-basis: 100%;
   margin: 0;
 }
+
+/* Per-site historical assessment */
+.site-analytics .analytics-assessment-top {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  padding: 8px 0 24px;
+  border-bottom: 1px solid #334155;
+}
+.site-analytics .analytics-score-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  min-width: 0;
+}
+.site-analytics .analytics-score-ring {
+  position: relative;
+  width: min(185px, 100%);
+  aspect-ratio: 1;
+}
+.site-analytics .analytics-score-ring svg { display: block; width: 100%; }
+.site-analytics .analytics-ring-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #f8fafc;
+}
+.site-analytics .analytics-ring-value strong { font-size: clamp(20px, 4vw, 42px); }
+.site-analytics .analytics-ring-value span { color: #94a3b8; font-size: 15px; }
+.site-analytics .analytics-score-badge { border: 1px solid currentColor; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+.site-analytics .analytics-tone-good { color: #38b990; }
+.site-analytics .analytics-tone-warning { color: #e8b34e; }
+.site-analytics .analytics-tone-danger { color: #f87171; }
+.site-analytics .analytics-tone-unknown { color: #94a3b8; }
+.site-analytics .analytics-risk-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+  padding: 8px 0 8px 18px;
+  border-left: 1px solid #334155;
+  gap: 8px;
+}
+.site-analytics .analytics-risk-value { font-size: 24px; }
+.site-analytics .analytics-assessment small { color: #94a3b8; font-size: 12px; line-height: 1.5; }
+.site-analytics .analytics-risk-block ul { margin: 0; padding-left: 20px; color: #e8b34e; line-height: 1.7; }
+.site-analytics .analytics-risk-count { margin: 4px 0; font-size: 13px; }
+.site-analytics .analytics-score-bars { display: grid; gap: 17px; padding-top: 20px; }
+.site-analytics .analytics-score-area { display: grid; gap: 6px; min-width: 0; }
+.site-analytics .analytics-score-label { display: flex; justify-content: space-between; gap: 12px; text-align: left; }
+.site-analytics .analytics-score-label strong { flex-shrink: 0; font-variant-numeric: tabular-nums; }
+.site-analytics .analytics-score-track { height: 10px; background: #334155; border-radius: 10px; overflow: hidden; }
+.site-analytics .analytics-score-fill { height: 100%; background: currentColor; border-radius: inherit; }
+
+/* Equal-height summaries; native modal holds the full metric breakdown */
+.site-analytics .analytics-balanced-grid { align-items: stretch; grid-auto-rows: 1fr; }
+.site-analytics .analytics-compact-panel { display: flex; flex-direction: column; }
+.site-analytics .analytics-compact-rows { flex: 1; }
+.site-analytics .analytics-details-button { margin-top: 14px; align-self: flex-start; }
+.site-analytics .analytics-details-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(640px, calc(100% - 24px));
+  max-height: 86dvh;
+  overflow: auto;
+  padding: 0;
+  color: #f1f5f9;
+  background: #111827;
+  border: 1px solid #475569;
+  border-radius: 14px;
+  text-align: left;
+}
+.site-analytics .analytics-details-modal::backdrop { background: rgba(0,0,0,.72); }
+.site-analytics .analytics-modal-content { padding: 20px; }
+.site-analytics .analytics-modal-content header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.site-analytics .analytics-modal-content header h3 { margin: 0; }
+.site-analytics .analytics-patrol-full-width { grid-column: 1 / -1; }
+@media (max-width: 700px) {
+  .site-analytics .analytics-assessment-top { grid-template-columns: minmax(0, 1fr); }
+  .site-analytics .analytics-risk-block { border-left: 0; border-top: 1px solid #334155; padding: 16px 0 0; }
+  .site-analytics .analytics-balanced-grid { grid-auto-rows: auto; }
+}
+
+.site-analytics .analytics-unknown-reasons,
+.site-analytics .analytics-attention-day { padding-top: 12px; }
+.site-analytics .analytics-attention-day > strong { display: block; text-align: left; }
+.site-analytics .analytics-score-ring.analytics-tone-unknown .analytics-ring-value strong { font-size: 24px; }
