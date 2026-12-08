@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import "./Analytics.css";
 import { API_BASE_URL } from "../config/api";
+import SiteAssessmentSummary from "../components/SiteAssessmentSummary";
 import SiteAnalyticsChart from "../components/SiteAnalyticsChart";
 import SiteAnalyticsReportActions from "../components/SiteAnalyticsReportActions";
 
@@ -15,6 +16,16 @@ const METRICS = [
 ];
 
 const PERIODS = [7, 30, 90];
+
+const PATROL_UNKNOWN_REASONS = {
+  owner_not_unique: "No single verified guard assigned",
+  limited_evidence: "Limited coverage evidence",
+  assessment_incomplete: "Assessment not finished",
+  observation_missing: "Observation missing",
+  multiple_logs: "Conflicting patrol logs",
+  eligibility_or_outcome_unverified: "Outcome or eligibility not verified",
+  assessment_not_current: "Assessment data not current",
+};
 
 function number(value, suffix = "") {
   if (
@@ -64,11 +75,32 @@ function MetricCard({ label, value, suffix = "" }) {
   );
 }
 
-function MetricPanel({ title, data, children }) {
+function MetricPanel({ title, data, summary, children }) {
+  const dialog = useRef(null);
+  const titleId = useId();
   return (
-    <section className="analytics-table-card">
+    <section className="analytics-table-card analytics-compact-panel">
       <h3>{title}</h3>
-      {data ? children : <p>Data unavailable</p>}
+      {data ? <>
+        <div className="analytics-compact-rows">{summary}</div>
+        <button type="button" className="analytics-details-button"
+          aria-haspopup="dialog" aria-label={`View details: ${title}`}
+          onClick={() => dialog.current?.showModal()}>
+          View Details
+        </button>
+        <dialog ref={dialog} className="analytics-details-modal" aria-labelledby={titleId}
+          onClick={event => {
+            if (event.target === dialog.current) dialog.current.close();
+          }}>
+          <div className="analytics-modal-content">
+            <header>
+              <h3 id={titleId}>{title}</h3>
+              <button type="button" autoFocus onClick={() => dialog.current.close()}>Close</button>
+            </header>
+            {children}
+          </div>
+        </dialog>
+      </> : <p>Data unavailable</p>}
     </section>
   );
 }
@@ -356,22 +388,18 @@ function Analytics({ token, canExport }) {
 
           </section>
 
-          <p className="analytics-note">Shift Coverage Rate requires complete historical requirement evidence. Partial verified coverage is shown below. Guard scores are provisional team metrics.</p>
+          <p className="analytics-note">The coverage score needs complete records for the selected period. Partial coverage is shown below. Guard Performance Score evaluates the team, not individual guards.</p>
           {!details && <p>Loading site metrics...</p>}
 
           {details && (
             <>
+              <SiteAssessmentSummary assessment={assessment} siteName={site.site_name} days={days} />
               <section className="analytics-table-card">
-                <h3>Site Operational Assessment · {days} Days</h3>
-                <MetricRow label="Site Operational Performance Score" value={assessment?.site_performance_score} suffix="/100" />
+                <h3>Historical Staffing · {days} Days</h3>
                 <MetricRow label="Minimum historically assigned guards" value={coverage?.minimum_assigned_guards} />
                 <MetricRow label="Average historically assigned guards" value={coverage?.average_assigned_guards} />
                 <MetricRow label="Staffing Adequacy" value={assessment?.staffing_adequacy} suffix="%" />
-                <p className="analytics-note">
-                  {assessment?.risk_review_required ? "Risk review required: incidents and recorded operational weaknesses coexist." : "Risk level not established from the available evidence."}
-                  {" "}A Panic Alert is an exposure signal, not a guard performance penalty.
-                  Historical staffing and complete rosters may not be established; unsupported scores remain No Data.
-                </p>
+                <p className="analytics-note">These figures use staffing and shift settings recorded during the selected period. Missing historical records are shown as No Data.</p>
               </section>
               <section className="analytics-table-card">
                 <h3>Staffing Design · Settings Reference</h3>
@@ -381,7 +409,7 @@ function Analytics({ token, canExport }) {
                 <MetricRow label="Planned shift quality" value={coverage?.current_staffing_design?.planned_shift_quality_percent} suffix="%" />
                 <MetricRow label="Planned shifts over 8 hours" value={coverage?.current_staffing_design?.planned_extended_shifts} />
                 <MetricRow label="Longest planned shift" value={coverage?.current_staffing_design?.longest_planned_shift_hours} suffix=" h" />
-                <p className="analytics-note">Current settings are a planning reference, not a reconstruction of the selected historical period. The 8-hour shift / 40-hour week is a quality benchmark, not a legal judgement or proof of rest. Unsupported schedules remain No Data.</p>
+                <p className="analytics-note">This section evaluates the current staffing and shift configuration, regardless of the selected date range. An 8-hour shift and 40-hour week are planning benchmarks, not proof of actual rest or legal compliance.</p>
               </section>
               <section className="analytics-table-card">
                 <h3>Operational Trends · {days} Days</h3>
@@ -391,14 +419,20 @@ function Analytics({ token, canExport }) {
                 </div>
               </section>
 
-              <div className="analytics-detail-grid">
+              <div className="analytics-detail-grid analytics-balanced-grid" key={detailKey}>
 
                 <MetricPanel
                   title="Shift Coverage"
                   data={coverage}
+                  summary={<>
+                    <MetricRow label="Verified coverage (recorded hours only)" value={coverage?.recorded_required_coverage_percent} suffix="%" />
+                    <MetricRow label="Verified sessions" value={coverage?.verified_sessions} />
+                    <MetricRow label="Unverified minutes" value={coverage?.unverified_required_minutes} suffix=" min" />
+                    <MetricRow label="Possible shift extensions" value={coverage?.observed_continuations} />
+                  </>}
                 >
                   <MetricRow
-                    label="Verified recorded required coverage"
+                    label="Verified coverage (recorded hours only)"
                     value={coverage?.recorded_required_coverage_percent}
                     suffix="%"
                   />
@@ -416,17 +450,23 @@ function Analytics({ token, canExport }) {
                   <MetricRow label="Recorded required minutes" value={coverage?.recorded_required_minutes} />
                   <MetricRow label="Verified covered minutes" value={coverage?.verified_required_covered_minutes} />
                   <MetricRow label="Unverified minutes (not confirmed gaps)" value={coverage?.unverified_required_minutes} />
-                  <MetricRow label="Observed shift continuations" value={coverage?.observed_continuations} />
-                  <MetricRow label="Observed continuation minutes" value={coverage?.observed_continuation_minutes} />
+                  <MetricRow label="Possible shift extensions" value={coverage?.observed_continuations} />
+                  <MetricRow label="Recorded extension minutes" value={coverage?.observed_continuation_minutes} />
                   <MetricRow label="Observed handover punctuality" value={coverage?.observed_handover_percent} suffix="%" />
                   <MetricRow label="Observed late replacements" value={coverage?.observed_late_replacements} />
                   <MetricRow label="Observed replacement delay" value={coverage?.observed_replacement_delay_minutes} suffix=" min" />
-                  <p className="analytics-note">Recorded windows only; no inferred coverage during reconnect gaps. Continuations are observed candidates, not proof of fault.</p>
+                  <p className="analytics-note">Only verified records are counted. Unverified time is not a confirmed gap in physical coverage. Possible shift extensions do not prove a replacement was late.</p>
                 </MetricPanel>
 
                 <MetricPanel
                   title="Shift Punctuality"
                   data={punctuality}
+                  summary={<>
+                    <MetricRow label="Punctuality" value={punctuality?.punctuality_percent} suffix="%" />
+                    <MetricRow label="Sessions with known schedule" value={punctuality?.known_schedule_sessions} />
+                    <MetricRow label="Late session starts" value={punctuality?.late} />
+                    <MetricRow label="Average recorded lateness" value={punctuality?.average_late_minutes} suffix=" min" />
+                  </>}
                 >
                   <MetricRow
                     label="Punctuality"
@@ -435,7 +475,7 @@ function Analytics({ token, canExport }) {
                   />
 
                   <MetricRow
-                    label="Late arrivals"
+                    label="Late session starts"
                     value={punctuality?.late}
                   />
 
@@ -445,24 +485,34 @@ function Analytics({ token, canExport }) {
                     suffix=" min"
                   />
 
-                  <MetricRow label="Continuation candidates excluded" value={punctuality?.continuation_candidates} />
+                  <MetricRow label="Sessions with known schedule" value={punctuality?.known_schedule_sessions} />
+                  <MetricRow label="Allowed start tolerance" value={punctuality?.tolerance_minutes} suffix=" min" />
+                  <MetricRow label="Possible extensions excluded" value={punctuality?.continuation_candidates} />
                   <MetricRow
                     label="Unknown schedules"
                     value={punctuality?.schedule_unknown}
                   />
+                  <p className="analytics-note">Measures recorded Web App session start against the scheduled start, not physical arrival. Only sessions with known schedules are included.</p>
                 </MetricPanel>
 
                 <MetricPanel
                   title="Incident Performance"
                   data={incidents}
+                  summary={<>
+                    <MetricRow label="Total recorded incidents" value={incidents?.recorded_incidents} />
+                    <MetricRow label="High / critical priority" value={incidents?.high_priority_incidents} />
+                    <MetricRow label="Acknowledged" value={incidents?.acknowledged_incidents} />
+                    <MetricRow label="Resolved" value={incidents?.resolved_incidents} />
+                  </>}
                 >
                   <MetricRow
                     label="Total recorded incidents"
                     value={incidents?.recorded_incidents}
                   />
 
-                  <MetricRow label="Recorded high/critical priority" value={incidents?.high_priority_incidents} />
-                  <MetricRow label="Legacy date-only records" value={incidents?.legacy_calendar_date_incidents} />
+                  <MetricRow label="High / critical priority" value={incidents?.high_priority_incidents} />
+                  <MetricRow label="Unknown priority" value={incidents?.unknown_priority_incidents} />
+                  <MetricRow label="Records with date only (no verified time)" value={incidents?.legacy_calendar_date_incidents} />
                   <MetricRow
                     label="Acknowledged"
                     value={incidents?.acknowledged_incidents}
@@ -474,7 +524,7 @@ function Analytics({ token, canExport }) {
                   />
 
                   <MetricRow
-                    label="Average acknowledgement"
+                    label="Average time to acknowledge"
                     value={
                       incidents?.average_acknowledgement_minutes
                     }
@@ -482,15 +532,24 @@ function Analytics({ token, canExport }) {
                   />
 
                   <MetricRow
-                    label="Average resolution"
+                    label="Average time to resolve"
                     value={incidents?.average_resolution_minutes}
                     suffix=" min"
                   />
+                  <MetricRow label="Acknowledgement time samples" value={incidents?.acknowledgement_samples} />
+                  <MetricRow label="Resolution time samples" value={incidents?.resolution_samples} />
+                  <p className="analytics-note">Counts all recorded incident statuses. Acknowledgement means an authorized user marked the alert as seen. Average times require verified start and end times. Test notifications are not incidents; a real Panic Alert used as a test is still an incident record.</p>
                 </MetricPanel>
 
                 <MetricPanel
                   title="Guard Workload"
                   data={workload}
+                  summary={<>
+                    <MetricRow label="Verified recorded hours" value={workload?.verified_guard_hours} suffix=" h" />
+                    <MetricRow label="Recorded guards" value={workload?.recorded_guards} />
+                    <MetricRow label="Longest verified session" value={workload?.longest_shift_minutes} suffix=" min" />
+                    <MetricRow label="Shortest recorded same-site gap" value={workload?.shortest_recorded_gap_minutes} suffix=" min" />
+                  </>}
                 >
                   <MetricRow
                     label="Verified recorded hours"
@@ -504,7 +563,7 @@ function Analytics({ token, canExport }) {
                   />
 
                   <MetricRow
-                    label="Longest recorded shift"
+                    label="Longest verified session"
                     value={workload?.longest_shift_minutes}
                     suffix=" min"
                   />
@@ -517,7 +576,7 @@ function Analytics({ token, canExport }) {
                     suffix=" min"
                   />
 
-                  <p className="analytics-note">Historical staffing adequacy requires dated staffing records and rest across assignments.</p>
+                  <p className="analytics-note">These are verified Web App sessions, not proof of full shift duration, fatigue or rest between assignments.</p>
                 </MetricPanel>
 
               </div>
@@ -535,7 +594,7 @@ function Analytics({ token, canExport }) {
 
                         return (
                           <div
-                            className="analytics-patrol-card"
+                            className={`analytics-patrol-card${type === "random" ? " analytics-patrol-full-width" : ""}`}
                             key={type}
                           >
                             <h4>{type.toUpperCase()}</h4>
@@ -570,11 +629,20 @@ function Analytics({ token, canExport }) {
                               value={patrol?.unknown}
                             />
 
+                            <MetricRow label="Known final outcomes" value={patrol?.known_final_outcomes} />
                             <MetricRow
-                              label="Completion rate"
+                              label="Verified Completion Rate"
                               value={patrol?.completion_percent}
                               suffix="%"
                             />
+                            {patrol?.unknown > 0 && Object.keys(patrol.unknown_reasons || {}).length > 0 && (
+                              <details className="analytics-unknown-reasons">
+                                <summary>Why patrols are unknown</summary>
+                                {Object.entries(patrol.unknown_reasons).map(([reason, count]) => (
+                                  <MetricRow key={reason} label={PATROL_UNKNOWN_REASONS[reason] || "Unverified outcome"} value={count} />
+                                ))}
+                              </details>
+                            )}
                           </div>
                         );
                       }
@@ -584,30 +652,17 @@ function Analytics({ token, canExport }) {
                 ) : (
                   <p>Patrol data unavailable</p>
                 )}
+                <p className="analytics-note">Completion rates use only known final outcomes (completed, completed late, or missed). Pending and unknown patrols are excluded. Unknown does not mean missed.</p>
               </section>
 
               <details className="analytics-table-card">
                 <summary>Calculation Notes</summary>
 
-                <p>
-                  Historical metrics use recorded operational data.
-                  Complete historical coverage is not guaranteed.
-                </p>
-
-                <p>
-                  Missing or unverified information is shown as No Data.
-                  Provisional team score: 40% punctuality, 60% on-time patrols (at least 5 known samples of each; no unknown outcomes). Site score: 25% verified coverage, 15% observed on-time handovers, 25% on-time patrols, 20% historical staffing quality, 15% incident resolution rate. Historical staffing quality is the lowest observed combination of capacity and planned shift quality. If no incidents were recorded, the other components are proportionally weighted. Historical coverage and roster evidence must be established; physical attendance cannot be inferred from missing records.
-                </p>
-
-                <p>
-                  Acknowledgement records awareness and does not
-                  prove physical response.
-                </p>
-
-                <p>
-                  Workload records do not establish actual fatigue
-                  or rest outside the selected site.
-                </p>
+                <p>All scores use records for the selected site and period. Missing or unverified information is shown as No Data, not zero.</p>
+                <p>Team performance: 40% punctuality and 60% on-time patrols, with at least five known samples of each and no unknown outcomes.</p>
+                <p>Site score: 25% shift coverage, 15% handover, 25% on-time patrols, 20% historical staffing quality and 15% incident resolution. If there are no recorded incidents, the remaining weights are adjusted proportionally. Every applicable component needs sufficient evidence.</p>
+                <p>The risk indicator highlights recorded incidents and operational weaknesses for review. A Panic Alert does not itself reduce the guard performance score.</p>
+                <p>Recorded sessions do not prove physical attendance, fatigue or rest outside the site.</p>
               </details>
             </>
           )}

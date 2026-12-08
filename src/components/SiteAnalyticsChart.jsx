@@ -278,9 +278,7 @@ export default function SiteAnalyticsChart({ data }) {
       )}
 
       <p className="analytics-note">
-        Recorded incidents by source date; other series are recorded assessment starts.
-        Missing historical periods are not treated as zero.
-        The current day may be incomplete.
+        Recorded incidents are counted by date. Critical, Attention and Duty Sessions count operational assessment records, not separate incidents. Zero means no records counted; No Data means history is unavailable. The current day may be incomplete.
       </p>
 
       <details className="analytics-chart-data">
@@ -294,9 +292,7 @@ export default function SiteAnalyticsChart({ data }) {
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Critical</th>
-                <th>Attention</th>
-                <th>Duty Sessions</th>
+                {SERIES.map(series => <th key={series.key}>{series.label}</th>)}
                 <th>Data Status</th>
               </tr>
             </thead>
@@ -331,7 +327,22 @@ export default function SiteAnalyticsChart({ data }) {
           </table>
 
         </div>
-
+        {points.some(point => Object.keys(point.attention_breakdown || {}).length > 0) && (
+          <details className="analytics-chart-data">
+            <summary>Attention record breakdown</summary>
+            {points.filter(point => Object.keys(point.attention_breakdown || {}).length > 0).map(point => (
+              <div key={point.date} className="analytics-attention-day">
+                <strong>{point.date}</strong>
+                {Object.entries(point.attention_breakdown).map(([reason, count]) => (
+                  <div key={reason} className="analytics-detail-row">
+                    <span>{({PATROL_OVERDUE: "Patrol overdue", PATROL_MISSED: "Patrol missed"})[reason] || reason.replaceAll("_", " ")}</span>
+                    <strong>{count}</strong>
+                  </div>
+                ))}
+              </div>
+            ))}
+          </details>
+        )}
       </details>
 
     </div>
