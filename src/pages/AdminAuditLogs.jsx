@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../config/api";
 import {
@@ -250,13 +251,7 @@ function AdminAuditLogs({ permissions = [] }) {
 
   return (
         <section className="admin-audit-page">
-      <h1 className="admin-audit-title">
-        Admin Audit Logs
-      </h1>
-
-      <p className="admin-audit-subtitle">
-        View and monitor Dashboard and Preview access sessions.
-      </p>
+      <PageHeader title="Admin Audit Logs" subtitle="View and monitor Dashboard and Preview access sessions." />
 
       <div className="audit-toolbar">
         <label>From</label>

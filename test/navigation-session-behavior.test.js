@@ -27,6 +27,7 @@ function harness(overrides = {}) {
   const requests = [];
   const context = {
     API_BASE_URL: 'https://backend.test',
+    verifiedWorkspaceSession: { current: null },
     loginForm: { username: 'demo', password: 'temporary' },
     passwordChangeForm: { current_password: 'temporary', new_password: 'new-password', confirm_password: 'new-password' },
     passwordChangeUser: { id: 7, session_token: 'token' },
@@ -68,6 +69,7 @@ for (const access_mode of ['standard', 'read_only']) {
     assert.equal(h.storage.get('aegis-active-menu'), 'Dashboard');
     assert.equal(h.state.authorizationReady, true);
     assert.equal(h.state.currentUser.user.access_mode, access_mode);
+    assert.equal(h.context.verifiedWorkspaceSession.current, h.state.currentUser);
   });
 }
 
@@ -97,6 +99,7 @@ test('startup context restoration preserves saved Analytics', async () => {
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(h.state.authorizationReady, true);
   assert.equal(h.state.currentUser.session_token, 'token');
+  assert.equal(h.context.verifiedWorkspaceSession.current, h.state.currentUser);
   assert.equal(h.state.activeMenu, 'Analytics');
   assert.equal(h.storage.get('aegis-active-menu'), 'Analytics');
   assert.equal(h.requests[0].url, 'https://backend.test/auth/context');
@@ -119,6 +122,7 @@ test('fresh restricted login and same-session password completion open Dashboard
   assert.equal(h.state.activeMenu, 'Dashboard');
   assert.equal(h.storage.get('aegis-active-menu'), 'Dashboard');
   assert.equal(h.state.currentUser.session_token, 'token');
+  assert.equal(h.context.verifiedWorkspaceSession.current, h.state.currentUser);
   assert.equal(h.state.authorizationReady, true);
   assert.equal(h.state.showPasswordChange, false);
 });

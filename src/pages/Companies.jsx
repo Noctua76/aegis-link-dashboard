@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import { API_BASE_URL } from "../config/api";
 import { getDashboardAuthHeaders } from "../utils/dashboardAuth";
@@ -170,16 +171,9 @@ function Companies({ homeCompanyId, onAccessTenant }) {
 
   return (
     <section className="companies-page">
-      <header className="companies-header">
-        <div>
-          <span className="companies-eyebrow">SYSTEM OWNER</span>
-          <h1>Companies Management</h1>
-          <p>Create isolated tenants and their first Company Administrator.</p>
-        </div>
-        <button className="companies-primary" type="button" onClick={() => { setError(""); setPrefixEdited(false); setForm(EMPTY_FORM); setShowCreate(true); }}>
+      <PageHeader eyebrow="SYSTEM OWNER" title="Companies Management" subtitle="Create isolated tenants and their first Company Administrator." actions={<button className="companies-primary" type="button" onClick={() => { setError(""); setPrefixEdited(false); setForm(EMPTY_FORM); setShowCreate(true); }}>
           + New Company
-        </button>
-      </header>
+        </button>} />
 
       {error && <div className="companies-error" role="alert">{error}</div>}
       {notice && <div className="companies-notice" role="status">{notice}</div>}

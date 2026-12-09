@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../config/api";
 import { getDashboardAuthHeaders, hasDashboardPermission } from "../utils/dashboardAuth";
@@ -179,13 +180,10 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
 
   return (
     <div className="shift-reports-page">
-      <header className="shift-reports-header">
-        <div><p className="shift-reports-eyebrow">OPERATIONAL NOTES</p><h1>Shift Reports</h1><p>Immutable guard observations and handover notes, owned by the active shift.</p></div>
-        {canExport && <div className="shift-report-header-actions">
+      <PageHeader className="shift-reports-header" eyebrow="OPERATIONAL NOTES" title="Shift Reports" subtitle="Immutable guard observations and handover notes, owned by the active shift." actions={canExport && <div className="shift-report-header-actions">
           <button type="button" onClick={() => previewPdf(`/shift-reports/report/pdf${query ? `?${query}` : ""}`)}>Preview / Print PDF</button>
           <button type="button" onClick={() => exportPdf(`/shift-reports/report/pdf${query ? `?${query}` : ""}`, "Aegis-Link-Shift-Reports.pdf")}>Download PDF</button>
-        </div>}
-      </header>
+        </div>} />
 
       <section className="shift-report-kpis">
         {[['New', summary.NEW], ['Read', summary.READ], ['Acknowledged', summary.ACKNOWLEDGED], ['Today', summary.TODAY]].map(([name, value]) => <article key={name}><span>{name}</span><strong>{value || 0}</strong></article>)}

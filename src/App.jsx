@@ -1,3 +1,6 @@
+import PageHeader from './components/PageHeader';
+import DashboardFooter from './components/DashboardFooter';
+import {hasVerifiedWorkspaceContext} from './utils/workspaceIdentity';
 import IncidentAttentionBadge from './components/IncidentAttentionBadge';
 import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttentionTone, incidentAttentionDescription } from './utils/incidentAttention.js';
 import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponses';
@@ -117,6 +120,8 @@ function App() {
 const getSessionToken = () => getDashboardSessionToken(readDashboardSession());
 
 const [currentUser, setCurrentUser] = useState(null);
+// Presentation retains the same server-hydrated object, without a second company lookup.
+const verifiedWorkspaceSession = useRef(null);
 const [tenantReason, setTenantReason] = useState("");
 const [showTenantElevation, setShowTenantElevation] = useState(false);
 const [tenantContextBusy, setTenantContextBusy] = useState(false);
@@ -187,6 +192,7 @@ useEffect(() => {
       const hydrated = hydrateDashboardSession(startupSession, data.auth);
       if (!hydrated) throw new Error("Authorization context is incomplete");
       localStorage.setItem("aegis-current-user", JSON.stringify(hydrated));
+      verifiedWorkspaceSession.current = hydrated;
       setCurrentUser(hydrated);
       setAuthorizationReady(true);
     } catch (error) {
@@ -581,6 +587,7 @@ localStorage.setItem(
 
 localStorage.setItem("aegis-active-menu", "Dashboard");
 setActiveMenu("Dashboard");
+verifiedWorkspaceSession.current = loginData;
 setCurrentUser(loginData);
 setAuthorizationReady(true);
   } catch (error) {
@@ -715,7 +722,8 @@ const handlePasswordChange = async (event) => {
 
     localStorage.setItem("aegis-active-menu", "Dashboard");
     setActiveMenu("Dashboard");
-    setCurrentUser(loginData);
+    verifiedWorkspaceSession.current = loginData;
+setCurrentUser(loginData);
     setAuthorizationReady(true);
 
     setShowPasswordChange(false);
@@ -1973,28 +1981,7 @@ const renderIncidentLocation = (incident) => {
 
         {activeMenu === "Dashboard" && canRenderMenu("Dashboard") && (
   <>
-        <header style={{ marginBottom: "28px" }}>
-          <h1
-            style={{
-              margin: 0,
-              fontSize: "32px",
-              fontWeight: "700",
-              color: "#ffffff",
-            }}
-          >
-            Aegis Link Operations Console
-          </h1>
-          <p
-            style={{
-              marginTop: "8px",
-              marginBottom: 0,
-              color: "#9ca3af",
-              fontSize: "15px",
-            }}
-          >
-            Live view of sites, guards, and active incidents
-          </p>
-        </header>
+        <PageHeader title="Aegis Link Operations Console" subtitle="Live view of sites, guards, and active incidents" />
 
         <section
           className="dashboard-metrics-grid"
@@ -2243,14 +2230,7 @@ const renderIncidentLocation = (incident) => {
 )}
         {activeMenu === "Live Incidents" && canRenderMenu("Live Incidents") && (
   <>
-    <header style={{ marginBottom: "28px" }}>
-      <h1 style={{ margin: 0, fontSize: "32px", fontWeight: "700" }}>
-        Live Incidents
-      </h1>
-      <p style={{ marginTop: "8px", color: "#9ca3af", fontSize: "15px" }}>
-        Real-time incident monitoring across all active sites
-      </p>
-    </header>
+    <PageHeader title="Live Incidents" subtitle="Real-time incident monitoring across all active sites" />
 
     <section className="live-incident-filters">
      {["All", "Normal", "Active", "In Progress", "Resolved"].map((filter) => (
@@ -2751,15 +2731,7 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
         
 {activeMenu === "System Status" && canRenderMenu("System Status") && (
   <div className="system-status-page">
-    <header className="system-status-header">
-      <div>
-        <h1>System Status</h1>
-        <p>Live platform checks and real operational events for your company.</p>
-      </div>
-      <p className="system-status-updated">
-        Last refresh: {formatHealthTime(systemStatus?.checked_at)}
-      </p>
-    </header>
+    <PageHeader title="System Status" subtitle="Live platform checks and real operational events for your company." meta={<p className="system-status-updated">Last refresh: {formatHealthTime(systemStatus?.checked_at)}</p>} />
 
     <section className={`system-health-banner status-${systemStatus?.overall_status || "unknown"}`}>
       <div>
@@ -2846,6 +2818,7 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
   </div>
 )}
 
+      <DashboardFooter user={verifiedWorkspaceSession.current?.user} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)} version={APP_VERSION} />
       </main>
     </div>
   );
