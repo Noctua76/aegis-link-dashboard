@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import "./Sites.css";
 import { API_BASE_URL } from "../config/api";
@@ -189,15 +190,7 @@ recentSessions: currentShift?.sessions || [],
 
     return (
     <div className="sites-page">
-      <header className="sites-header">
-        <div>
-          <h1>Sites</h1>
-          <p>
-            Operational overview of protected locations, security context and
-            site-specific procedures.
-          </p>
-        </div>
-      </header>
+      <PageHeader title="Sites" subtitle="Operational overview of protected locations, security context and site-specific procedures." />
 
       <section className="sites-summary-grid">
         <div className="sites-summary-card">

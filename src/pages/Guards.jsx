@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import "./Guards.css";
 import { API_BASE_URL } from "../config/api";
@@ -122,14 +123,7 @@ export default function Guards({ permissions = [] }) {
 
   return (
     <div className="guards-page">
-      <header className="guards-header centered-guards-header">
-        <div className="guards-title-block">
-          <h1>Guards</h1>
-          <p>Live guard coverage, assigned sites, shifts and login status.</p>
-        </div>
-
-        <div className="live-badge">● Live Coverage</div>
-      </header>
+      <PageHeader title="Guards" subtitle="Live guard coverage, assigned sites, shifts and login status." meta={<div className="live-badge">● Live Coverage</div>} />
 
       <section className="guards-section">
         <h2>Active Guards Now</h2>

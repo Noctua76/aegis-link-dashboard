@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import "./EventLogs.css";
 import { API_BASE_URL } from "../config/api";
@@ -257,17 +258,7 @@ const missedLogouts = filteredLogs.filter(
 
   return (
     <div className="event-logs-page">
-      <header className="event-logs-header">
-        <div>
-          <h1>Event Logs</h1>
-          <p>Guard login, logout and shift attendance history by site.</p>
-        </div>
-
-        <div className="eventlogs-live-clock">
-          <span>Live Clock and Date</span>
-          <strong>{formatDateTime(now)}</strong>
-        </div>
-      </header>
+      <PageHeader title="Event Logs" subtitle="Guard login, logout and shift attendance history by site." meta={<div className="eventlogs-live-clock"><span>Live Clock and Date</span><strong>{formatDateTime(now)}</strong></div>} />
 
       <section className="event-site-tabs">
         <button

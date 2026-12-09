@@ -88,8 +88,10 @@
   grid-auto-rows: 1fr;
   max-height: 760px;
   overflow-y: auto;
-  overscroll-behavior: contain;
+  overscroll-behavior: auto;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: #58677a #11161e;
   padding-right: 8px;
 }
 
@@ -126,3 +128,6 @@
     padding-right: 6px;
   }
 }
+.guard-duty-grid::-webkit-scrollbar { width: 8px; }
+.guard-duty-grid::-webkit-scrollbar-track { background: #11161e; }
+.guard-duty-grid::-webkit-scrollbar-thumb { background: #58677a; border: 2px solid #11161e; border-radius: 8px; }

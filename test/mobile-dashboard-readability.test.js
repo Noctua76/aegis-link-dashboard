@@ -20,25 +20,15 @@ const analyticsCss = fs.readFileSync(
   "utf8"
 );
 
-test("Admin Audit Logs uses page-scoped mobile title spacing without changing its copy", () => {
-  assert.match(auditSource, /<h1 className="admin-audit-title">\s*Admin Audit Logs\s*<\/h1>/);
-  assert.match(auditSource, /<p className="admin-audit-subtitle">/);
-  const auditStyles = appCss.slice(appCss.indexOf(".admin-audit-page"));
-  const desktopTitleRule = auditStyles.match(/\.admin-audit-title\s*\{([^}]*)\}/)?.[1] || "";
-  const mobileTitleRule = auditStyles.match(
-    /@media \(max-width: 768px\)[\s\S]*?\.admin-audit-title\s*\{([^}]*)\}/
-  )?.[1] || "";
-
-  assert.match(desktopTitleRule, /font-size:\s*42px/);
-  assert.match(desktopTitleRule, /margin-bottom:\s*8px/);
-  assert.doesNotMatch(desktopTitleRule, /margin:\s*0 0 8px/);
-  assert.match(mobileTitleRule, /font-size:\s*34px/);
-  assert.match(mobileTitleRule, /line-height:\s*1\.12/);
-  assert.match(mobileTitleRule, /margin:\s*0 0 12px/);
-  assert.match(
-    appCss,
-    /@media \(max-width: 768px\)[\s\S]*?\.admin-audit-subtitle\s*\{[^}]*line-height:\s*1\.5/s
-  );
+test("Admin Audit Logs uses the shared responsive header without changing its copy", () => {
+  assert.match(auditSource, /<PageHeader title="Admin Audit Logs" subtitle="View and monitor Dashboard and Preview access sessions\."/);
+  const shared = fs.readFileSync(path.join(root, "src/components/PageHeader.jsx"), "utf8");
+  const styles = fs.readFileSync(path.join(root, "src/components/PageHeader.css"), "utf8");
+  assert.match(shared, /<h1 className="aegis-page-title">\{title\}<\/h1>/);
+  assert.match(shared, /className="aegis-page-subtitle">\{subtitle\}/);
+  assert.match(styles, /h1\.aegis-page-title\s*\{[^}]*margin:\s*0;[^}]*font-size:\s*32px;[^}]*line-height:\s*1\.2/s);
+  assert.match(styles, /p\.aegis-page-subtitle\s*\{[^}]*margin:\s*8px auto 0;[^}]*line-height:\s*1\.5/s);
+  assert.match(styles, /\.aegis-page-heading\s*\{[^}]*min-width:\s*0;[^}]*text-align:\s*center/s);
 });
 
 test("Site Analytics pairs operational values with explicit labels", () => {

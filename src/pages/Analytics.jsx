@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useId, useRef, useState } from "react";
 import "./Analytics.css";
 import { API_BASE_URL } from "../config/api";
@@ -250,13 +251,7 @@ function Analytics({ token, canExport }) {
   return (
     <div className="site-analytics">
 
-      <header className="analytics-header">
-        <h1>Operational Analytics</h1>
-        <p>
-          Site-level operational intelligence and recorded
-          historical performance.
-        </p>
-      </header>
+      <PageHeader title="Operational Analytics" subtitle="Site-level operational intelligence and recorded historical performance." />
 
       <div className="analytics-toolbar">
 

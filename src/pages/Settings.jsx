@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import { useEffect, useState, useRef } from "react";
 import { useOperationalConfig } from "../hooks/useOperationalConfig";
 import OperationalSettings from "../components/OperationalSettings";
@@ -2556,21 +2557,7 @@ const cancelManualPatrol = async (item) => {
 
   return (
     <>
-      <header style={{ marginBottom: "28px" }}>
-        <h1 style={{ margin: 0, fontSize: "32px", fontWeight: "700" }}>
-          Settings
-        </h1>
-
-        <p
-          style={{
-            marginTop: "8px",
-            color: "#9ca3af",
-            fontSize: "15px",
-          }}
-        >
-          Operational configuration and system controls
-        </p>
-      </header>
+      <PageHeader title="Settings" subtitle="Operational configuration and system controls" />
 
       {isSystemOwner && (
   <section className="temporary-access-panel">

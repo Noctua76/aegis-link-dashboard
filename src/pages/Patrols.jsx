@@ -1,3 +1,4 @@
+import PageHeader from '../components/PageHeader';
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
 import "./Patrols.css";
@@ -717,19 +718,7 @@ const downloadCompletedReport = async () => {
 
   return (
     <div className="page">
-      <div className="page-header">
-        <div>
-          <h1>Patrols</h1>
-          <p
-  style={{
-    marginBottom: "40px",
-    color: "#9ca3af",
-  }}
->
-  Operational center for patrol points, QR codes, and patrol monitoring.
-</p>
-        </div>
-      </div>
+      <PageHeader title="Patrols" subtitle="Operational center for patrol points, QR codes, and patrol monitoring." />
 
       <section className="analytics-table-card random-schedule-viewer">
         <div className="random-schedule-heading">

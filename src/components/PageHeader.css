@@ -1,0 +1,71 @@
+header.aegis-page-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  margin: 0 0 28px;
+}
+.aegis-page-heading { width: 100%; min-width: 0; text-align: center; }
+.aegis-page-header h1.aegis-page-title {
+  margin: 0;
+  color: #fff;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.aegis-page-header p.aegis-page-subtitle {
+  max-width: 72ch;
+  margin: 8px auto 0;
+  color: #9ca3af;
+  font-size: 15px;
+  line-height: 1.5;
+  opacity: 1;
+  overflow-wrap: anywhere;
+}
+.aegis-page-header p.aegis-page-eyebrow {
+  margin: 0 0 8px;
+  color: #60a5fa;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: .14em;
+  line-height: 1.5;
+  text-transform: uppercase;
+}
+.aegis-page-header-tools, .aegis-page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.aegis-page-header-tools > *, .aegis-page-header-actions > * { min-width: 0; max-width: 100%; }
+.aegis-page-header .eventlogs-live-clock, .aegis-page-header .system-status-updated {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid #2b5069;
+  border-radius: 12px;
+  background: #101b27;
+  color: #c9d8e6;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.aegis-page-header .eventlogs-live-clock span { color: #90c7e9; margin-bottom: 5px; }
+.aegis-page-header .eventlogs-live-clock strong { display: block; line-height: 1.5; }
+.shift-reports-page > .aegis-page-header, .system-status-page > .aegis-page-header { margin-bottom: 0; }
+@media (max-width: 1024px) {
+  .aegis-page-header-tools, .aegis-page-header-actions { justify-content: center; }
+  .aegis-page-header-meta { width: 100%; }
+  .aegis-page-header .eventlogs-live-clock, .aegis-page-header .system-status-updated { width: 100%; text-align: center; }
+}
+@media (max-width: 520px) {
+  .aegis-page-header-actions, .aegis-page-header-actions > * { width: 100%; }
+}

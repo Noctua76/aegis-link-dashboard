@@ -408,7 +408,7 @@
 }
 .system-status-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
   gap: 16px;
   margin-bottom: 24px;
 }
@@ -474,6 +474,8 @@
 }
 
 .system-status-page {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 28px;
 }
@@ -2094,3 +2096,15 @@
     min-height: 44px;
   }
 }
+
+/* Centre section copy independently of operational badges/counts. */
+.system-status-page .system-health-banner,
+.system-status-page .system-status-section-title {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  text-align: center;
+}
+.system-status-page .system-health-banner > div,
+.system-status-page .system-status-section-title > div { width: 100%; min-width: 0; }
+.system-status-page .system-status-guard-count { justify-self: end; }
