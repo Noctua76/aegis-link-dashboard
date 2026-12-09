@@ -2082,3 +2082,15 @@
   .sidebar-menu > .sidebar-item.incident-attention-active { background: #35191b; }
   .sidebar-menu > .sidebar-item.incident-attention-progress { background: #342216; }
 }
+
+/* Let intrinsic metric text wrap within the authenticated mobile content area. */
+@media screen and (max-width: 768px) {
+  .dashboard-metrics-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* Common authenticated controls retain a practical touch target. */
+  #root > div:has(> aside) > main button {
+    min-height: 44px;
+  }
+}

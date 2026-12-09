@@ -1997,6 +1997,7 @@ const renderIncidentLocation = (incident) => {
         </header>
 
         <section
+          className="dashboard-metrics-grid"
           style={{
             display: "grid",
             gridTemplateColumns: "repeat(4, 1fr)",
