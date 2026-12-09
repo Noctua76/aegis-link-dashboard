@@ -151,12 +151,7 @@
 
   .patrol-summary-scroll {
     width: 100%;
-    overflow-x: auto;
-    overflow-y: hidden;
-    -webkit-overflow-scrolling: touch;
-
-    /* δεν εμφανίζεται scrollbar */
-    scrollbar-width: none;
+    overflow: visible;
   }
 
   .patrol-summary-scroll::-webkit-scrollbar {
@@ -164,16 +159,17 @@
   }
 
   .patrol-summary-grid {
-    display: inline-flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
     gap: 12px;
     padding-bottom: 4px;
   }
 
   .patrol-summary-grid > .system-status-card {
-    width: 170px;
-    min-width: 170px;
-    max-width: 170px;
-    flex: none;
+    width: auto;
+    min-width: 0;
+    max-width: none;
   }
 
 }
@@ -346,4 +342,8 @@
     margin-right: auto;
   }
 
+}
+
+@media (max-width: 600px) {
+  .patrol-summary-grid { grid-template-columns: minmax(0, 1fr); }
 }

@@ -1,0 +1,16 @@
+.guard-duty-scroll-panel { position: relative; min-width: 0; border: 1px solid #334155; border-radius: 12px; background: #0b1018; }
+.guard-duty-scroll-panel input.guard-scroll-control {
+  appearance: none; -webkit-appearance: none; writing-mode: vertical-lr; direction: ltr;
+  position: absolute; z-index: 1; top: 4px; right: 0; width: 14px; height: calc(100% - 8px);
+  padding: 0; margin: 0; border: 1px solid #334155; border-radius: 8px;
+  background: #11161e; color: #71849c; cursor: pointer; opacity: 1;
+}
+.guard-scroll-control::-webkit-slider-runnable-track { width: 100%; height: 100%; background: #11161e; border-radius: 8px; }
+.guard-scroll-control::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 12px; height: var(--guard-scroll-thumb); min-height: 24px; border: 2px solid #11161e; border-radius: 8px; background: #71849c; }
+.guard-scroll-control::-moz-range-track { width: 100%; height: 100%; background: #11161e; border-radius: 8px; }
+.guard-scroll-control::-moz-range-thumb { width: 10px; height: var(--guard-scroll-thumb); min-height: 24px; border: 2px solid #11161e; border-radius: 8px; background: #71849c; }
+.guard-scroll-control:hover:not(:disabled)::-webkit-slider-thumb { background: #a4b4c8; }
+.guard-scroll-control:hover:not(:disabled)::-moz-range-thumb { background: #a4b4c8; }
+.guard-scroll-control:disabled::-webkit-slider-thumb { background: #334155; }
+.guard-scroll-control:disabled::-moz-range-thumb { background: #334155; }
+.guard-duty-scroll-panel input.guard-scroll-control:focus-visible { outline: 2px solid #9dbfe9; outline-offset: 3px; }

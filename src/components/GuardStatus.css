@@ -3,7 +3,7 @@
 .guard-duty-heading h2 { margin: 0; font-size: 24px; font-weight: 700; color: #fff; line-height: 1.3; }
 .guard-duty-count { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid #23875c; border-radius: 999px; background: #0b211b; color: #67e5a5; font-size: 12px; font-weight: 650; line-height: 1.5; }
 .guard-duty-count--unconfirmed, .guard-duty-count--zero { background: #15171c; border-color: #2d3037; color: #b6bbc5; }
-.guard-duty-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.guard-duty-cards { display: grid; align-items: stretch; grid-auto-rows: 1fr; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
 .guard-duty-section .guard-duty-card { display: flex; flex-direction: column; min-width: 0; min-height: 174px; padding: 17px; border-radius: 15px; border: 1px solid #2d3037; background: #15171c; color: #e8ebf0; box-sizing: border-box; text-align: left; cursor: default; transition: none; }
 .guard-duty-section .guard-duty-card--on { background: #0b211b; border-color: #23875c; }
 .guard-duty-section .guard-duty-card:hover, .guard-duty-section .guard-duty-card:active { transform: none; box-shadow: none; cursor: default; }
@@ -25,7 +25,7 @@
 .guard-duty-card--on .guard-duty-card-login { border-color: #1e4937; color: #a9c5b7; }
 .guard-duty-card-login strong { color: #d7dfdb; font-weight: 600; margin-left: 5px; }
 .guard-duty-notice { margin: 0 0 14px; padding: 11px 13px; border: 1px solid #353b45; border-radius: 10px; background: #15171c; color: #c1c6ce; font-size: 13px; line-height: 1.5; }
-@media (max-width: 480px) { .guard-duty-grid { grid-template-columns: minmax(0, 1fr); } .guard-duty-heading h2 { font-size: 22px; } }
+@media (max-width: 480px) { .guard-duty-cards { grid-template-columns: minmax(0, 1fr); } .guard-duty-heading h2 { font-size: 22px; } }
 .guard-duty-section .guard-duty-card--attention { background:#261c10; border-color:#b87824; }
 .guard-duty-section .guard-duty-card--critical { background:#2a1118; border-color:#bb4050; }
 .guard-duty-card--attention .guard-duty-card-badge,.guard-duty-card--attention .guard-duty-card-icon { color:#f5b65e; background:transparent; }
@@ -84,15 +84,17 @@
 
 /* Compact current-state cards; history retains the full timestamp/provenance view. */
 .guard-duty-grid {
-  align-items: stretch;
-  grid-auto-rows: 1fr;
+  display: block;
+  box-sizing: border-box;
+  height: clamp(480px, 68vh, 760px);
   max-height: 760px;
-  overflow-y: auto;
+  overflow-y: scroll;
+  overflow-x: hidden;
   overscroll-behavior: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   scrollbar-color: #58677a #11161e;
-  padding-right: 8px;
+  padding: 4px 14px 4px 4px;
 }
 
 .guard-duty-section .guard-duty-card {
@@ -122,10 +124,11 @@
 .guard-history-export p {grid-column:1/-1;margin:0;font-size:11px;line-height:1.45;}
 @media(max-width:600px){.guard-history-export{grid-template-columns:1fr;}.guard-history-export .guard-history-actions{justify-self:start;}.guard-history-filters{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:600px){.guard-history-filters>label:nth-child(3),.guard-history-filters>label:nth-child(4){grid-column:1/-1;}}
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .guard-duty-grid {
-    max-height: 70vh;
-    padding-right: 6px;
+    height: 70svh;
+    max-height: 70svh;
+    padding-right: 14px;
   }
 }
 .guard-duty-grid::-webkit-scrollbar { width: 8px; }

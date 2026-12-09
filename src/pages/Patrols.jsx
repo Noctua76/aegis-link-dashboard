@@ -1,3 +1,4 @@
+import PatrolSection from '../components/PatrolSection';
 import PageHeader from '../components/PageHeader';
 import QRCode from "qrcode";
 import { useEffect, useState } from "react";
@@ -994,14 +995,8 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
               </div>
               </div>
 
-              <div
-  style={{
-    marginTop: "20px",
-    display: "grid",
-    gap: "14px",
-  }}
->
-  <div
+              <div className="patrol-site-sections" data-site-id={site.site_id}>
+<PatrolSection key={`${site.site_id}:active`} siteId={site.site_id} sectionId="active" title="Active Patrol Queue" count={activePatrols.length}><div
     style={{
       padding: "16px",
       borderRadius: "16px",
@@ -1020,7 +1015,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
       }}
     >
       <div>
-        <h3 style={{ margin: 0 }}>Active Patrol Queue</h3>
+
         <p
           style={{
             margin: "4px 0 0",
@@ -1140,9 +1135,8 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
         No active patrols scheduled.
       </div>
     )}
-  </div>
-
-  <div
+  </div></PatrolSection>
+<PatrolSection key={`${site.site_id}:overdue`} siteId={site.site_id} sectionId="overdue" title="Overdue Patrols" count={overduePatrols.length}><div
     style={{
       padding: "16px",
       borderRadius: "16px",
@@ -1161,7 +1155,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
       }}
     >
       <div>
-        <h3 style={{ margin: 0 }}>Overdue Patrols</h3>
+
         <p
           style={{
             margin: "4px 0 0",
@@ -1296,7 +1290,10 @@ shift_label: patrol.shift_label,
     </div>
   )}
 
-<div
+
+
+</div></PatrolSection>
+<PatrolSection key={`${site.site_id}:missed`} siteId={site.site_id} sectionId="missed" title="Missed Patrols" count={missedPatrols.length}><div
   style={{
     marginTop: "20px",
     padding: "16px",
@@ -1315,7 +1312,7 @@ shift_label: patrol.shift_label,
     }}
   >
     <div>
-      <h3 style={{ margin: 0 }}>Missed Patrols</h3>
+
 
       <p
         style={{
@@ -1434,7 +1431,9 @@ shift_label: patrol.shift_label,
       No missed patrols.
     </div>
   )}
-  <div
+
+</div></PatrolSection>
+<PatrolSection key={`${site.site_id}:completed`} siteId={site.site_id} sectionId="completed" title="Completed Patrols" count={completedPatrolsForSite.length}><div
   style={{
     marginTop: "20px",
     padding: "16px",
@@ -1453,7 +1452,7 @@ shift_label: patrol.shift_label,
     }}
   >
     <div>
-      <h3 style={{ margin: 0 }}>Completed Patrols</h3>
+
 
       <p
         style={{
@@ -1585,10 +1584,7 @@ shift_label: patrol.shift_label,
       No completed patrols in the last 24 hours.
     </div>
   )}
-</div>
-</div>
-
-</div>
+</div></PatrolSection>
 </div>
 </div>
 );
