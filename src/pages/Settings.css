@@ -2106,3 +2106,22 @@ font-size:13px;
 .operational-setting-status { font-size: 13px; font-weight: 500; text-align: right; }
 
 .notification-change-metadata { display: grid; gap: 3px; padding: 0 0 10px; margin-top: -3px; color: #94a3b8; font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+
+/* Computed Role Management surface (#0f172a from the existing button cascade),
+   plus its existing declared border/muted colours. Dialogs/controls stay scoped out. */
+.settings-refined {
+  --settings-inner-surface: #0f172a;
+  --settings-inner-border: #263248;
+  --settings-inner-muted: #94a3b8;
+}
+.settings-refined .settings-item {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--settings-inner-border);
+  border-radius: 10px;
+  background: var(--settings-inner-surface);
+}
+.settings-refined .settings-item > span > small:not([class]) { color: var(--settings-inner-muted); }
+.settings-refined .role-management-row { background: var(--settings-inner-surface); }

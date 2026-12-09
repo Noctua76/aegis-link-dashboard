@@ -1,3 +1,4 @@
+import GuardDutyPanel from './components/GuardDutyPanel';
 import PageHeader from './components/PageHeader';
 import DashboardFooter from './components/DashboardFooter';
 import {hasVerifiedWorkspaceContext} from './utils/workspaceIdentity';
@@ -2062,10 +2063,10 @@ const renderIncidentLocation = (incident) => {
           {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
             {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
           </p>}
-          {guardDutyView.hasSnapshot && <div className="guard-duty-grid" tabIndex={0} aria-label="Guard duty cards">
+          {guardDutyView.hasSnapshot && <GuardDutyPanel key={guardDutyIdentity}>
             {guardOperations.rows.length > 0 ? guardOperations.rows.map((row,index) => <GuardStatus key={index} {...row} onHistory={guardId=>setGuardHistory({identity:guardDutyIdentity,guardId})}/>) : <GuardStatus guard={null} verified={guardOperations.verified}/>}
 
-          </div>}
+          </GuardDutyPanel>}
         </section>
 
         <section
@@ -2706,7 +2707,7 @@ const renderIncidentLocation = (incident) => {
 }
         {activeMenu === "Event Logs" && canRenderMenu("Event Logs") && <EventLogs permissions={currentUser.user.permissions} />}
         {activeMenu === "Sites" && canRenderMenu("Sites") && <Sites permissions={currentUser.user.permissions} />}
-        {activeMenu === "Patrols" && canRenderMenu("Patrols") && <Patrols permissions={currentUser.user.permissions} />}
+        {activeMenu === "Patrols" && canRenderMenu("Patrols") && <Patrols permissions={currentUser.user.permissions} key={reportIdentity} />}
         {activeMenu === "Shift Reports" && canRenderMenu("Shift Reports") && (
           <ShiftReports
             onUnreadCountChange={setUnreadShiftReports}
