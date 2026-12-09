@@ -2074,7 +2074,7 @@ const renderIncidentLocation = (incident) => {
           {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
             {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
           </p>}
-          {guardDutyView.hasSnapshot && <div className="guard-duty-grid">
+          {guardDutyView.hasSnapshot && <div className="guard-duty-grid" tabIndex={0} aria-label="Guard duty cards">
             {guardOperations.rows.length > 0 ? guardOperations.rows.map((row,index) => <GuardStatus key={index} {...row} onHistory={guardId=>setGuardHistory({identity:guardDutyIdentity,guardId})}/>) : <GuardStatus guard={null} verified={guardOperations.verified}/>}
 
           </div>}
