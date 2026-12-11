@@ -1,3 +1,4 @@
+import {currentSites} from '../utils/siteLifecycle';
 import PageHeader from '../components/PageHeader';
 import { useEffect, useState, useRef } from "react";
 import { useOperationalConfig } from "../hooks/useOperationalConfig";
@@ -86,6 +87,7 @@ const { canViewAlerts, canManageAlerts } = getAlertCapabilities(hasPermission);
   const [recipients, setRecipients] = useState([]);
   const [showRecipientsModal, setShowRecipientsModal] = useState(false);
   const [sites, setSites] = useState([]);
+  const operationalSites = currentSites(sites);
 const [restoringSiteId, setRestoringSiteId] = useState(null);
 const archivedSitesDialogRef = useRef(null);
 const archivedSites = sites.filter(
@@ -2614,7 +2616,7 @@ const cancelManualPatrol = async (item) => {
             Select site
           </option>
 
-          {sites.map((site) => (
+          {operationalSites.map((site) => (
             <option
               key={site.id}
               value={site.id}
@@ -3025,7 +3027,7 @@ const cancelManualPatrol = async (item) => {
           })}
         >
           <option value="">Select site</option>
-          {sites.map((site) => (
+          {operationalSites.map((site) => (
             <option key={site.id} value={site.id}>{site.name}</option>
           ))}
         </select>
@@ -4281,7 +4283,7 @@ setShowRecipientsModal(true)
     <option value="">Assign to site</option>
     <option value="trial">Trial / Unassigned</option>
 
-    {sites.map((site) => (
+    {operationalSites.map((site) => (
       <option key={site.id} value={site.id}>
         {site.name}
       </option>
@@ -6173,7 +6175,7 @@ recipient-row-modal
         >
           <option value="trial">Trial / Unassigned</option>
 
-          {sites.map((site) => (
+          {operationalSites.map((site) => (
             <option key={site.id} value={site.id}>
               {site.name}
             </option>

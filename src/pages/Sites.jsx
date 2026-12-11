@@ -1,3 +1,4 @@
+import {currentSites} from '../utils/siteLifecycle';
 import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import "./Sites.css";
@@ -96,7 +97,7 @@ const [liveLocations, setLiveLocations] = useState([]);
     const incidentsData = incidentsRes ? await incidentsRes.json() : { cards: [] };
     const locationsData = locationsRes ? await locationsRes.json() : { locations: [] };
 
-    setSites(sitesData.sites || []);
+    setSites(currentSites(sitesData.sites));
     setGuards(guardsData.guards || []);
     setActiveGuards(activeData.guards || []);
     setShiftHistory(shiftsData.shifts || []);

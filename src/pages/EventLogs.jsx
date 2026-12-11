@@ -138,7 +138,7 @@ export default function EventLogs({ permissions = [] }) {
     if (!sessionToken) return;
 
 const [sitesRes, logsRes] = await Promise.all([
-  hasDashboardPermission(user, "sites.view") ? fetch(`${API_BASE_URL}/sites`, {
+  hasDashboardPermission(user, "sites.view") ? fetch(`${API_BASE_URL}/sites?include_archived=history`, {
     headers: {
       Authorization: `Bearer ${sessionToken}`,
     },
