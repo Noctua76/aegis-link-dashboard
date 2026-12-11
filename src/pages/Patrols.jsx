@@ -1,3 +1,4 @@
+import {currentSites} from '../utils/siteLifecycle';
 import PatrolSection from '../components/PatrolSection';
 import PageHeader from '../components/PageHeader';
 import QRCode from "qrcode";
@@ -32,6 +33,8 @@ function Patrols({ permissions = [] }) {
     "patrols.manage"
   );
   const [patrolSites, setPatrolSites] = useState([]);
+  const [archivedHistorySites,setArchivedHistorySites] = useState([]);
+  const [archivedHistorySiteId,setArchivedHistorySiteId] = useState("");
   const [loading, setLoading] = useState(true);
   const [selectedSiteDetails, setSelectedSiteDetails] = useState(null);
   const [selectedQrSiteDetails, setSelectedQrSiteDetails] = useState(null);
@@ -82,7 +85,8 @@ const [randomScheduleMessage, setRandomScheduleMessage] = useState("");
       const data = await response.json();
 
       if (data.status === "ok") {
-        setPatrolSites(data.sites || []);
+        setPatrolSites(currentSites(data.sites));
+        setArchivedHistorySites(Array.isArray(data.archived_history_sites) ? data.archived_history_sites : []);
       }
     } catch (err) {
       console.error("Failed loading patrol sites:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
@@ -717,10 +721,35 @@ const downloadCompletedReport = async () => {
   }
 };
 
+  useEffect(()=>{
+    const present=id=>patrolSites.some(site=>String(site.site_id)===String(id));
+    if(randomScheduleSiteId&&!present(randomScheduleSiteId)){setRandomScheduleSiteId("");setRandomSchedule([]);setRandomScheduleDays([]);setRandomScheduleSummary(null);}
+    if(selectedSiteDetails&&!present(selectedSiteDetails.site?.site_id))setSelectedSiteDetails(null);
+    if(selectedQrSiteDetails&&!present(selectedQrSiteDetails.site?.site_id))setSelectedQrSiteDetails(null);
+  },[patrolSites]);
+
   return (
     <div className="page">
       <PageHeader title="Patrols" subtitle="Operational center for patrol points, QR codes, and patrol monitoring." />
 
+      {archivedHistorySites.length > 0 && <section className="analytics-table-card archived-patrol-history" aria-label="Archived patrol history">
+        <h3>Archived Site History</h3>
+        <p>Historical patrol records only. Archived sites are excluded from current operations.</p>
+        <label>Archived site <select aria-label="Archived patrol history site" value={archivedHistorySiteId} onChange={event=>setArchivedHistorySiteId(event.target.value)}>
+          <option value="">Select archived site</option>
+          {archivedHistorySites.map(site=><option key={site.site_id} value={site.site_id}>{site.site_name} · Archived</option>)}
+        </select></label>
+        <button type="button" disabled={!archivedHistorySiteId} onClick={()=>{
+          const site=archivedHistorySites.find(s=>String(s.site_id)===archivedHistorySiteId);if(!site)return;
+          setSelectedMissedHistorySite({...site,upcoming_patrols:[]});setMissedHistoryModalOpen(true);setMissedHistoryType("all");setMissedHistoryFrom("");setMissedHistoryTo("");setMissedHistoryPointId("");
+          loadMissedHistory({siteId:site.site_id,from:"",to:"",type:"all"});
+        }}>Missed Patrol History</button>
+        <button type="button" disabled={!archivedHistorySiteId} onClick={()=>{
+          const site=archivedHistorySites.find(s=>String(s.site_id)===archivedHistorySiteId);if(!site)return;
+          setSelectedCompletedHistorySite({...site,upcoming_patrols:[]});setCompletedHistoryModalOpen(true);setCompletedHistoryType("all");setCompletedHistoryStatus("all");setCompletedHistoryFrom("");setCompletedHistoryTo("");setCompletedHistoryPointId("");
+          loadCompletedHistory({siteId:site.site_id,type:"all",status:"all"});
+        }}>Completed Patrol History</button>
+      </section>}
       <section className="analytics-table-card random-schedule-viewer">
         <div className="random-schedule-heading">
           <div>

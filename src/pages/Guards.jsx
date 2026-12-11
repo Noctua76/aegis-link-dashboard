@@ -1,3 +1,4 @@
+import {currentSites} from '../utils/siteLifecycle';
 import PageHeader from '../components/PageHeader';
 import { useEffect, useState } from "react";
 import "./Guards.css";
@@ -68,7 +69,7 @@ export default function Guards({ permissions = [] }) {
     const activeData = await activeRes.json();
 
     setGuards(guardsData.guards || []);
-    setSites(sitesData.sites || []);
+    setSites(currentSites(sitesData.sites));
     setActiveGuards(activeData.guards || []);
     setSystemStatus(statusData);
   } catch (err) {

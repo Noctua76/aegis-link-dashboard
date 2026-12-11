@@ -1,3 +1,4 @@
+import {currentSites,excludeArchivedOperational} from './utils/siteLifecycle';
 import GuardDutyPanel from './components/GuardDutyPanel';
 import PageHeader from './components/PageHeader';
 import DashboardFooter from './components/DashboardFooter';
@@ -1001,8 +1002,8 @@ const response = await fetch(
       }
       if (!disposed && guardDutyIdentityRef.current === guardDutyIdentity) {
         const operational = normalizeOperationalSnapshot(data.operational);
-        setGuardDutyState(previous => ({ identity: guardDutyIdentity, guards: data.guards,
-          operational: retainOperationalSnapshot(previous?.identity === guardDutyIdentity ? previous.operational : null, operational),
+        setGuardDutyState(previous => ({ identity: guardDutyIdentity, guards: currentSites(data.guards),
+          operational: excludeArchivedOperational(retainOperationalSnapshot(previous?.identity === guardDutyIdentity ? previous.operational : null, operational), data.operational_exclusions),
           hasSnapshot: true, status: "ready" }));
       }
     } catch {
@@ -1131,7 +1132,7 @@ useEffect(() => {
 
     const data = await res.json();
 
-    setLiveSites(data.sites || []);
+    setLiveSites(currentSites(data.sites));
   } catch (err) {
     console.error("Sites load error:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
   }
@@ -1183,7 +1184,7 @@ useEffect(() => {
     url: `${API_BASE_URL}/incidents/site-monitoring`,
     headers: { Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}` },
     onChange: value => setIncidentAttentionState({ identity: incidentAttentionIdentity, value }),
-    onMonitoring: cards => setDashboardIncidents(cards),
+    onMonitoring: cards => setDashboardIncidents(currentSites(cards)),
   });
   const loadSiteMonitoring = () => attentionTracker.refresh();
 

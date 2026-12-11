@@ -86,7 +86,7 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
     const loadFilterOptions = async () => {
       try {
         const [sitesData, guardsData] = await Promise.all([
-          hasPermission("sites.view") ? request("/sites") : null,
+          hasPermission("sites.view") ? request("/sites?include_archived=history") : null,
           hasPermission("guards.view") ? request("/guards") : null,
         ]);
         setFilterSites(sitesData?.sites || []);

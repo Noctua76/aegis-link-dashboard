@@ -347,3 +347,10 @@
 @media (max-width: 600px) {
   .patrol-summary-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+.archived-patrol-history { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:24px; }
+.archived-patrol-history h3,.archived-patrol-history p { flex-basis:100%; margin:0; }
+.archived-patrol-history label { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
+.archived-patrol-history select { min-height:44px; max-width:100%; background:#111827; color:#e5e7eb; border:1px solid #374151; border-radius:8px; padding:8px; }
+.archived-patrol-history button { min-height:44px; }
+@media(max-width:600px) { .archived-patrol-history label,.archived-patrol-history select { width:100%; } }
