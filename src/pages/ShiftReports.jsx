@@ -1,3 +1,4 @@
+import {LiveShiftVideo,StoredShiftVideo,videoIdentity} from '../components/shift-video/ShiftReportVideo';
 import PageHeader from '../components/PageHeader';
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { API_BASE_URL } from "../config/api";
@@ -35,7 +36,7 @@ async function request(path, init = {}) {
   return contentType.includes("application/pdf") ? response.blob() : response.json();
 }
 
-function ShiftReports({ onUnreadCountChange, permissions = null }) {
+function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
   const current = JSON.parse(localStorage.getItem("aegis-current-user") || "{}");
   const readOnly = current?.user?.access_mode === "read_only" ||
     (current?.user?.tenant_context_active && !current?.user?.tenant_context_can_mutate);
@@ -49,6 +50,9 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
   const canMarkRead = !readOnly && hasPermission("shift_reports.read");
   const canAcknowledge = !readOnly && hasPermission("shift_reports.acknowledge");
   const canExport = hasPermission("exports.view");
+  const videoContext = videoIdentity(current);
+  const canViewLive = !readOnly && hasPermission("shift_reports.live_view");
+  const canViewVideo = !readOnly && canExport && hasPermission("shift_reports.video_view");
   const [reports, setReports] = useState([]);
   const [filterSites, setFilterSites] = useState([]);
   const [filterGuards, setFilterGuards] = useState([]);
@@ -185,6 +189,7 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
           <button type="button" onClick={() => exportPdf(`/shift-reports/report/pdf${query ? `?${query}` : ""}`, "Aegis-Link-Shift-Reports.pdf")}>Download PDF</button>
         </div>} />
 
+      <LiveShiftVideo key={"live:"+videoContext} baseUrl={API_BASE_URL} session={current} identity={videoContext} allowed={canViewLive}/>
       <section className="shift-report-kpis">
         {[['New', summary.NEW], ['Read', summary.READ], ['Acknowledged', summary.ACKNOWLEDGED], ['Today', summary.TODAY]].map(([name, value]) => <article key={name}><span>{name}</span><strong>{value || 0}</strong></article>)}
       </section>
@@ -216,6 +221,7 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
           <div className="shift-report-detail-grid"><div><span>Status</span><strong>{label(selected.status)}</strong></div><div><span>Priority</span><strong>{label(selected.priority)}</strong></div><div><span>Company</span><strong>{selected.company_name}</strong></div><div><span>Site</span><strong>{selected.site_name}</strong></div><div><span>Guard</span><strong>{selected.guard_name}</strong></div><div><span>Session ID</span><strong>{selected.session_id}</strong></div><div><span>Created</span><strong>{when(selected.created_at)}</strong></div><div><span>Shift</span><strong>{shiftWhen(selected.scheduled_shift_start)} → {shiftWhen(selected.scheduled_shift_end)}</strong></div><div><span>Read</span><strong>{selected.read_by_admin_name || "—"} · {when(selected.read_at)}</strong></div><div><span>Acknowledged</span><strong>{selected.acknowledged_by_admin_name || "—"} · {when(selected.acknowledged_at)}</strong></div></div>
           <p className="shift-report-note">{selected.message}</p>
           {!!selected.attachments?.length && canExport && <div className="shift-report-images">{selected.attachments.map((attachment) => imageUrls[attachment.id] ? <a key={attachment.id} href={imageUrls[attachment.id]} target="_blank" rel="noreferrer"><img src={imageUrls[attachment.id]} alt={attachment.original_filename || "Shift Report"}/></a> : <button key={attachment.id} type="button" onClick={() => showImage(attachment)}>Load secure image</button>)}</div>}
+          <StoredShiftVideo key={selected.id+":"+videoContext} baseUrl={API_BASE_URL} session={current} identity={videoContext} reportId={selected.id} allowed={canViewVideo}/>
           {(canExport || (selected.status === "READ" && canAcknowledge)) && <div className="shift-report-actions">{canExport && <><button type="button" onClick={() => previewPdf(`/shift-reports/${selected.id}/report/pdf`)}>Preview / Print PDF</button><button type="button" onClick={() => exportPdf(`/shift-reports/${selected.id}/report/pdf`, `Aegis-Link-Shift-Report-${selected.report_number}.pdf`)}>Download PDF</button></>}{selected.status === "READ" && canAcknowledge && <button className="primary" type="button" onClick={acknowledge}>Acknowledge</button>}</div>}
           <div className="shift-report-audit"><h3>Audit</h3>{selected.events?.map((event) => <p key={event.id}>{label(event.event_type)} · {when(event.created_at)}</p>)}</div>
         </article>
@@ -224,4 +230,8 @@ function ShiftReports({ onUnreadCountChange, permissions = null }) {
   );
 }
 
+function ShiftReports(props){
+  const session=JSON.parse(localStorage.getItem("aegis-current-user")||"null");
+  return <ShiftReportsBody key={videoIdentity(session)+JSON.stringify(props.permissions)} {...props}/>;
+}
 export default ShiftReports;
