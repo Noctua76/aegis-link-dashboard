@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createHash } from 'node:crypto';
 import { canReceiveNyraLive, confirmedLive, createNyraTracker, nyraScope, parseNyraFeed, nyraTime, NYRA_CARD_LIMIT, NYRA_SEEN_LIMIT } from '../src/components/nyra/nyraLive.js';
-import { createNyraTone } from '../src/components/nyra/nyraTone.js';
+import { createNyraTone, nyraSoundKey, readNyraSound, saveNyraSound } from '../src/components/nyra/nyraTone.js';
 
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const capture = (n = 1, extra = {}) => ({ id: id(n), mode: 'LIVE', connection_state: 'CONNECTED', recording_state: 'RECORDING', site_name: 'Synthetic ALD', guard_name: 'Synthetic Guard', started_at: '2026-12-14T08:45:00Z', ...extra });
@@ -96,11 +96,47 @@ class Audio {
   createOscillator() { return { frequency: { setValueAtTime() {} }, connect() {}, disconnect() {}, start() { Audio.starts++; }, stop() {} }; }
 }
 
-test('NYRA tone is opt-in; each newly confirmed capture creates one short local oscillator', async () => {
+test('default sound preference is on; each newly confirmed capture creates one short local oscillator after audio unlock', async () => {
   Audio.starts = 0; const t = createNyraTracker(), tone = createNyraTone(() => Audio);
   assert.equal(tone.play(), false); assert.equal(Audio.starts, 0); assert.equal(await tone.enable(), true);
   for (const c of [capture(), capture(), capture(1, { connection_state: 'DISCONNECTED' }), capture(), capture(2)]) for (const _id of t.observe([c]).newLive) tone.play();
   assert.equal(Audio.starts, 2); tone.disable(); assert.equal(tone.play(), false); tone.close();
+});
+
+test('mute is stored by verified user ID, persists across sessions and does not affect a different user', () => {
+  const data = new Map(), storage = { getItem: key => data.get(key), setItem: (key, value) => data.set(key, value) };
+  const a = nyraSoundKey(session()), b = nyraSoundKey({ user: { id: 12 } });
+  assert.equal(readNyraSound(a, storage), true);
+  saveNyraSound(a, false, storage);
+  assert.equal(readNyraSound(nyraSoundKey({ ...session(), session_token: 'NEW-SESSION' }), storage), false);
+  assert.equal(readNyraSound(b, storage), true);
+  assert.deepEqual([...data.values()], ['muted']);
+  assert.equal(nyraSoundKey(null), null);
+  assert.equal(readNyraSound(a, { getItem() { throw Error('unavailable'); } }), true);
+  assert.doesNotThrow(() => saveNyraSound(a, false, { setItem() { throw Error('unavailable'); } }));
+});
+
+test('a default-on blocked new-live tone waits for the permitted gesture and is played once', async () => {
+  Audio.starts = 0;
+  const tone = createNyraTone(() => Audio);
+  assert.deepEqual(tone.status(), { wanted: true, ready: false });
+  tone.play(id(1)); tone.play(id(1));
+  assert.equal(Audio.starts, 0);
+  assert.equal(await tone.unlock(), true);
+  assert.equal(Audio.starts, 1);
+  await tone.unlock(); assert.equal(Audio.starts, 1);
+  tone.close();
+});
+
+test('mute clears queued tones and enabling later does not replay old or muted live events', async () => {
+  Audio.starts = 0; const saved = [], tone = createNyraTone(() => Audio, { persist: value => saved.push(value) });
+  tone.play(id(1)); tone.disable(); tone.play(id(2));
+  assert.equal(await tone.unlock(), false);
+  await tone.enable(); assert.equal(Audio.starts, 0);
+  tone.play(id(3)); assert.equal(Audio.starts, 1);
+  tone.pause(); assert.deepEqual(saved, [false, true]);
+  assert.deepEqual(tone.status(), { wanted: true, ready: false });
+  tone.close(); assert.deepEqual(saved, [false, true], 'scope cleanup never silently persists mute');
 });
 
 test('browser-denied or missing audio support never claims enabled sound', async () => {

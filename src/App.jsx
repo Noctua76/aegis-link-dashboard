@@ -9,11 +9,13 @@ import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponse
 import Patrols from "./pages/Patrols";
 import ShiftReports from "./pages/ShiftReports";
 import LiveVideoProvider from './components/nyra/LiveVideoProvider';
+import { nyraScope } from './components/nyra/nyraLive.js';
+import { scopedReportRequest, startReportRefresh } from './utils/shiftReportRefresh.js';
 import { APP_VERSION, APP_BUILD } from "./config/version";
 import aegisLogo from "./assets/aegis-logo.png";
 import reportLogoDataUrl from "./assets/aegis-logo.png?inline";
 import { createIncidentReportHtml } from "./utils/incidentReportHtml.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import SiteCard from "./components/SiteCard";
 import GuardStatus from "./components/GuardStatus";
@@ -821,7 +823,12 @@ const guardOperations = operationalView(liveActiveGuards, guardDutyView.operatio
 const [guardHistory, setGuardHistory] = useState(null);
 const canManageGuardOperations = hasPermission('guards.manage') && !isReadOnlyAccess && !isTenantReadOnly;
 useEffect(() => { setGuardHistory(null); }, [guardDutyIdentity]);
-  const [unreadShiftReports, setUnreadShiftReports] = useState(0);
+  const shiftReportScope = nyraScope(currentUser, authorizationReady);
+  const [unreadShiftReportState, setUnreadShiftReportState] = useState(null);
+  const unreadShiftReports = unreadShiftReportState?.scope === shiftReportScope ? unreadShiftReportState.value : 0;
+  const setUnreadShiftReports = useCallback(value => setUnreadShiftReportState({ scope: shiftReportScope, value }), [shiftReportScope]);
+  const [shiftReportRequest, setShiftReportRequest] = useState(null);
+  const reportRequestHandled = useCallback(request => setShiftReportRequest(current => current === request ? null : current), []);
   const [incidentFilter, setIncidentFilter] = useState("All");
   const [resolutionForms, setResolutionForms] = useState({});
   const [guardQuestionnaireResponses, setGuardQuestionnaireResponses] = useState({});
@@ -860,21 +867,15 @@ useEffect(() => {
 
   useEffect(() => {
     if (!currentUser || !pollingCapabilities.shiftReports) return undefined;
-    const loadUnreadShiftReports = async () => {
-      try {
-        const response = await fetch(`${API_BASE_URL}/shift-reports/unread-count`, {
-          headers: { Authorization: `Bearer ${getSessionToken() || ""}` },
-        });
-        const data = await response.json();
-        if (response.ok) setUnreadShiftReports(data.unread || 0);
-      } catch (error) {
-        console.error("Shift Report badge refresh failed:", {code: /^[0-9A-Z]{5}$/.test(error?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(error?.code) ? error.code : 'INTERNAL'});
-      }
-    };
-    loadUnreadShiftReports();
-    const timer = setInterval(loadUnreadShiftReports, 30000);
-    return () => clearInterval(timer);
-  }, [currentUser, authorizationReady]);
+    const request = scopedReportRequest(API_BASE_URL, currentUser);
+    const refresh = startReportRefresh({
+      load: signal => request('/shift-reports/unread-count', { signal }),
+      isCurrent: () => shiftReportScope === nyraScope(readDashboardSession(), authorizationReady),
+      onData: data => { if (data.status === 'ok' && Number.isSafeInteger(data.unread) && data.unread >= 0) setUnreadShiftReports(data.unread); },
+      onError: error => { if ([401, 403].includes(error.status)) setUnreadShiftReports(0); },
+    });
+    return () => refresh.dispose();
+  }, [currentUser, authorizationReady, pollingCapabilities.shiftReports, shiftReportScope, setUnreadShiftReports]);
   useEffect(() => {
     if (!currentUser || !pollingCapabilities.dashboard) {
       setOnlineAdmins([]);
@@ -1740,7 +1741,12 @@ const renderIncidentLocation = (incident) => {
 };
 
   return (
-    <LiveVideoProvider baseUrl={API_BASE_URL} session={currentUser} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)}>
+    <LiveVideoProvider baseUrl={API_BASE_URL} session={currentUser} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)}
+      onOpenReport={id => {
+        if (!canRenderMenu('Shift Reports') || tenantContextBusy || !hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)) return;
+        setShiftReportRequest({ id, scope: shiftReportScope });
+        setActiveMenu('Shift Reports');
+      }}>
     <div style={{ display: "flex", minHeight: "100vh", margin: 0 }}>
       <aside
         style={{
@@ -2715,6 +2721,8 @@ const renderIncidentLocation = (incident) => {
           <ShiftReports
             onUnreadCountChange={setUnreadShiftReports}
             permissions={currentUser?.user?.permissions || null}
+            reportRequest={shiftReportRequest?.scope === shiftReportScope ? shiftReportRequest : null}
+            onReportRequestHandled={reportRequestHandled}
           />
         )}
         {activeMenu === "Settings" && canRenderMenu("Settings") && (

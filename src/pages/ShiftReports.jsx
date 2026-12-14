@@ -1,11 +1,11 @@
 import {LiveShiftVideo,StoredShiftVideo,videoIdentity} from '../components/shift-video/ShiftReportVideo';
 import PageHeader from '../components/PageHeader';
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { API_BASE_URL } from "../config/api";
-import { getDashboardAuthHeaders, hasDashboardPermission } from "../utils/dashboardAuth";
+import { hasDashboardPermission, readDashboardSession } from "../utils/dashboardAuth";
+import { nyraScope } from '../components/nyra/nyraLive.js';
+import { scopedReportRequest, startReportRefresh } from '../utils/shiftReportRefresh.js';
 import "./ShiftReports.css";
-
-const authHeaders = () => getDashboardAuthHeaders();
 
 const options = {
   category: ["OBSERVATION", "FACILITY_EQUIPMENT", "SECURITY_CONCERN", "HANDOVER_NOTE", "OTHER"],
@@ -23,21 +23,10 @@ const shiftWhen = (value) => {
   return `${day}/${month}/${year}, ${hour}:${minute}`;
 };
 
-async function request(path, init = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers: { ...authHeaders(), ...init.headers },
-  });
-  const contentType = response.headers.get("content-type") || "";
-  if (!response.ok) {
-    const error = contentType.includes("json") ? await response.json() : {};
-    throw new Error(error.message || "Request failed");
-  }
-  return contentType.includes("application/pdf") ? response.blob() : response.json();
-}
-
-function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
-  const current = JSON.parse(localStorage.getItem("aegis-current-user") || "{}");
+function ShiftReportsBody({ onUnreadCountChange, permissions = null, reportRequest, onReportRequestHandled }) {
+  const current = readDashboardSession();
+  const scope = nyraScope(current);
+  const request = useMemo(() => scopedReportRequest(API_BASE_URL, current), [scope]);
   const readOnly = current?.user?.access_mode === "read_only" ||
     (current?.user?.tenant_context_active && !current?.user?.tenant_context_can_mutate);
   const isSystemOwner = current?.user?.role === "system_owner" || current?.user?.role_code === "system_owner";
@@ -62,6 +51,8 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
   const [imageUrls, setImageUrls] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const refresh = useRef(null), detailEpoch = useRef(0), scrollPosition = useRef(null);
+  useEffect(() => () => { detailEpoch.current++; }, []);
 
   const query = useMemo(() => {
     const params = new URLSearchParams();
@@ -69,22 +60,35 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
     return params.toString();
   }, [filters]);
 
-  const loadReports = useCallback(async () => {
+  const loadReports = useCallback(() => refresh.current?.refresh(), []);
+  useEffect(() => {
     setLoading(true);
     setError("");
-    try {
-      const data = await request(`/shift-reports${query ? `?${query}` : ""}`);
-      setReports(data.reports || []);
-      setSummary(data.summary || {});
-      onUnreadCountChange?.(data.summary?.NEW || 0);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setLoading(false);
+    const poll = startReportRefresh({
+      load: signal => request(`/shift-reports${query ? `?${query}` : ""}`, { signal }),
+      isCurrent: () => scope === nyraScope(readDashboardSession()),
+      onData: data => {
+        if (data.status !== 'ok' || !Array.isArray(data.reports)) throw Error('Shift Reports are temporarily unavailable.');
+        // Keep the existing rows mounted during background refresh; never dismiss the detail viewer.
+        scrollPosition.current = { x: window.scrollX, y: window.scrollY };
+        setReports(previous => JSON.stringify(previous) === JSON.stringify(data.reports) ? previous : data.reports);
+        setSummary(data.summary || {});
+        setError(''); setLoading(false);
+      },
+      onError: err => {
+        if ([401, 403].includes(err.status)) { setReports([]); setSelected(null); setImageUrls({}); detailEpoch.current++; }
+        setError(err.message); setLoading(false);
+      },
+    });
+    refresh.current = poll;
+    return () => { poll.dispose(); if (refresh.current === poll) refresh.current = null; };
+  }, [query, request, scope]);
+  useLayoutEffect(() => {
+    if (scrollPosition.current) {
+      const { x, y } = scrollPosition.current; scrollPosition.current = null;
+      window.scrollTo(x, y);
     }
-  }, [query, onUnreadCountChange]);
-
-  useEffect(() => { loadReports(); }, [loadReports]);
+  }, [reports]);
 
   useEffect(() => {
     const loadFilterOptions = async () => {
@@ -100,7 +104,7 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
       }
     };
     loadFilterOptions();
-  }, [resolvedPermissions]);
+  }, [resolvedPermissions, request]);
 
   const availableGuards = useMemo(
     () => filters.site_id
@@ -109,9 +113,16 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
     [filterGuards, filters.site_id]
   );
 
-  const openReport = async (report) => {
+  const refreshUnread = useCallback(async () => {
+    try { const data = await request('/shift-reports/unread-count'); if (Number.isSafeInteger(data.unread) && data.unread >= 0) onUnreadCountChange?.(data.unread); } catch { /* the independent badge poll will retry */ }
+  }, [request, onUnreadCountChange]);
+  const openReport = useCallback(async (report) => {
+    const epoch = ++detailEpoch.current;
     setError("");
     try {
+      // NYRA supplies only an ID. Resolve it through the existing tenant-authorized detail endpoint.
+      if (!report.status) report = (await request(`/shift-reports/${report.id}`)).report;
+      if (epoch !== detailEpoch.current) return;
       let markReadError = null;
       if (report.status === "NEW" && canMarkRead) {
         try {
@@ -121,14 +132,20 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
         }
       }
       const data = await request(`/shift-reports/${report.id}`);
+      if (epoch !== detailEpoch.current) return;
       setSelected(data.report);
       setImageUrls({});
-      if (report.status === "NEW" && canMarkRead) await loadReports();
+      if (report.status === "NEW" && canMarkRead) { await loadReports(); await refreshUnread(); }
       if (markReadError) setError(markReadError.message);
     } catch (err) {
-      setError(err.message);
+      if (epoch === detailEpoch.current) setError(err.message);
     }
-  };
+  }, [request, canMarkRead, loadReports, refreshUnread]);
+  useEffect(() => {
+    if (!reportRequest || reportRequest.scope !== scope || !hasPermission('shift_reports.view')) return;
+    void openReport({ id: reportRequest.id }).finally(() => onReportRequestHandled?.(reportRequest));
+  }, [reportRequest, scope, openReport, onReportRequestHandled]);
+  const closeReport = () => { detailEpoch.current++; setSelected(null); };
 
   const acknowledge = async () => {
     if (!canAcknowledge) return;
@@ -137,6 +154,7 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
       const data = await request(`/shift-reports/${selected.id}`);
       setSelected(data.report);
       await loadReports();
+      await refreshUnread();
     } catch (err) {
       setError(err.message);
     }
@@ -214,9 +232,9 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
         ))}
       </section>
 
-      {selected && <div className="shift-report-modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.target === event.currentTarget && setSelected(null)}>
+      {selected && <div className="shift-report-modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.target === event.currentTarget && closeReport()}>
         <article className="shift-report-detail">
-          <button className="shift-report-close" type="button" onClick={() => setSelected(null)}>×</button>
+          <button className="shift-report-close" type="button" onClick={closeReport}>×</button>
           <p className="shift-reports-eyebrow">{selected.report_number}</p><h2>{label(selected.category)}</h2>
           <div className="shift-report-detail-grid"><div><span>Status</span><strong>{label(selected.status)}</strong></div><div><span>Priority</span><strong>{label(selected.priority)}</strong></div><div><span>Company</span><strong>{selected.company_name}</strong></div><div><span>Site</span><strong>{selected.site_name}</strong></div><div><span>Guard</span><strong>{selected.guard_name}</strong></div><div><span>Session ID</span><strong>{selected.session_id}</strong></div><div><span>Created</span><strong>{when(selected.created_at)}</strong></div><div><span>Shift</span><strong>{shiftWhen(selected.scheduled_shift_start)} → {shiftWhen(selected.scheduled_shift_end)}</strong></div><div><span>Read</span><strong>{selected.read_by_admin_name || "—"} · {when(selected.read_at)}</strong></div><div><span>Acknowledged</span><strong>{selected.acknowledged_by_admin_name || "—"} · {when(selected.acknowledged_at)}</strong></div></div>
           <p className="shift-report-note">{selected.message}</p>
@@ -231,7 +249,7 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null }) {
 }
 
 function ShiftReports(props){
-  const session=JSON.parse(localStorage.getItem("aegis-current-user")||"null");
-  return <ShiftReportsBody key={videoIdentity(session)+JSON.stringify(props.permissions)} {...props}/>;
+  const session=readDashboardSession();
+  return <ShiftReportsBody key={nyraScope(session)+JSON.stringify(props.permissions)} {...props}/>;
 }
 export default ShiftReports;
