@@ -38,31 +38,24 @@ export function parseNyraFeed(data, companyId) {
   return { enabled: data.enabled, captures: data.enabled ? captures : [] };
 }
 
-// Bounded, memory-only state: no names, tokens, video or operational history are
-// persisted in browser storage. A capture id, not a reconnect's room id, is its identity.
-export function createNyraTracker() {
-  const seen = new Map();
-  const cards = new Map();
+// Durable cards come from the Backend. Browser storage contains capture IDs only.
+export function nyraSeenKey(session) { return `aegis-nyra-seen:v2:${session?.user?.id}:${session?.user?.effective_company_id??session?.user?.company_id}`; }
+export function createNyraTracker({key=null,storage=globalThis.localStorage}={}) {
+  const seen=new Map(),cards=new Map();
+  try { for(const id of JSON.parse(storage?.getItem(key)||'[]'))if(uuid.test(id))seen.set(id,true); } catch { /* unavailable preference storage */ }
   return {
-    observe(captures, enabled = true) {
-      const newLive = [];
-      if (!enabled) { cards.clear(); return { cards: [], newLive }; }
-      const present = new Set(captures.map(c => c.id));
-      for (const [id, c] of cards) if (!present.has(id)) cards.set(id, { ...c, unconfirmed: true });
-      for (const capture of captures) {
-        const live = confirmedLive(capture);
-        if (live && !seen.has(capture.id)) {
-          seen.set(capture.id, true);
-          newLive.push(capture.id);
-        }
-        if (live || cards.has(capture.id)) cards.set(capture.id, { ...capture, unconfirmed: false });
+    observe(captures,enabled=true,{complete=false}={}) {
+      const newLive=[];if(!enabled){cards.clear();return{cards:[],newLive};}
+      if(complete)cards.clear();
+      for(const capture of captures){
+        if(confirmedLive(capture)&&!seen.has(capture.id)) {seen.set(capture.id,true);newLive.push(capture.id);}
+        cards.set(capture.id,{...capture,unconfirmed:false});
       }
-      while (cards.size > NYRA_CARD_LIMIT) cards.delete(cards.keys().next().value);
-      while (seen.size > NYRA_SEEN_LIMIT) seen.delete(seen.keys().next().value);
-      return { cards: [...cards.values()].reverse(), newLive };
+      if(complete)for(const id of seen.keys())if(!cards.has(id))seen.delete(id);
+      try{if(key)storage?.setItem(key,JSON.stringify([...seen.keys()]));}catch{/* no operational payload persisted */}
+      return {cards:[...cards.values()].sort((a,b)=>Number(confirmedLive(b))-Number(confirmedLive(a))||String(b.started_at).localeCompare(String(a.started_at))),newLive};
     },
-    clear() { seen.clear(); cards.clear(); },
-    size() { return { cards: cards.size, seen: seen.size }; },
+    clear(){cards.clear();},size(){return{cards:cards.size,seen:seen.size};}
   };
 }
 

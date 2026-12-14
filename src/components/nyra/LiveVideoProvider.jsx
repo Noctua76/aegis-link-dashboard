@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { readDashboardSession } from '../../utils/dashboardAuth.js';
+import { readDashboardSession, getDashboardAuthHeaders, hasDashboardPermission } from '../../utils/dashboardAuth.js';
 import { LiveVideoContext } from '../shift-video/LiveVideoContext.js';
 import { apiFor, LiveViewer, videoIdentity } from '../shift-video/ShiftReportVideo.jsx';
-import { canReceiveNyraLive, createNyraTracker, nyraScope, parseNyraFeed } from './nyraLive.js';
+import { canReceiveNyraLive, createNyraTracker, nyraScope, parseNyraFeed, nyraSeenKey, confirmedLive } from './nyraLive.js';
 import { createNyraTone, nyraSoundKey, readNyraSound, saveNyraSound } from './nyraTone.js';
 import Nyra from './Nyra.jsx';
 
@@ -12,13 +12,14 @@ const empty = scope => ({ scope, captures: [], cards: [], enabled: false, availa
 export default function LiveVideoProvider({ children, baseUrl, session, ready, onOpenReport }) {
   const identity = videoIdentity(session), scope = nyraScope(session, ready);
   const allowed = canReceiveNyraLive(session, ready);
-  const tracker = useMemo(() => createNyraTracker(), [scope]);
+  const tracker = useMemo(() => createNyraTracker({key:nyraSeenKey(session)}), [scope]);
   const soundKey = nyraSoundKey(session);
   const tone = useMemo(() => createNyraTone(undefined, {
-    wanted: readNyraSound(soundKey), persist: value => saveNyraSound(soundKey, value),
+    lockName: nyraSeenKey(session), wanted: readNyraSound(soundKey), persist: value => saveNyraSound(soundKey, value),
   }), [scope, soundKey]);
   const api = useMemo(() => apiFor(baseUrl, session, identity), [baseUrl, identity]);
   const [snapshot, setSnapshot] = useState(() => empty(scope)), [selected, setSelected] = useState(null);
+  const refresh = useRef(() => {});
   const [notice, setNotice] = useState(null);
   const [, recheckStorage] = useState(0);
   const current = scope === nyraScope(readDashboardSession(), ready);
@@ -57,11 +58,11 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   }, [scope, allowed, current, tracker, tone]);
   useEffect(() => {
     if (!allowed || !current) return;
-    let active = true, busy = false, denied = false;
+    let active = true, busy = false, denied = false, dirty = false, after = null, scan = new Map();
     const abort = new AbortController();
     const isCurrent = () => active && scope === nyraScope(readDashboardSession(), ready);
     const load = async () => {
-      if (busy || denied) return;
+      if (denied) return; if (busy) { dirty = true; return; }
       if (!isCurrent()) {
         tracker.clear(); tone.pause(); setSelected(null); setNotice(null);
         if (active) setSnapshot({ ...empty(scope), loading: false, error: 'Η συνεδρία ή η εταιρεία άλλαξε.' });
@@ -72,29 +73,59 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
       const deadline = setTimeout(cancel, 10000);
       abort.signal.addEventListener('abort', cancel, { once: true });
       try {
-        const out = parseNyraFeed(await api('/shift-reports/video/live', { signal: request.signal }), companyId);
-        if (!isCurrent()) return;
-        const updates = tracker.observe(out.captures, out.enabled);
-        setSnapshot({ scope, ...out, cards: updates.cards, available: true, loading: false, error: '' });
-        if (!out.enabled) { tone.pause(); setSelected(null); setNotice(null); }
-        if (updates.newLive.length) setNotice({ scope, id: updates.newLive.at(-1) });
-        for (const id of updates.newLive) tone.play(id);
+        let out, updates;
+        for (let page=0;page<4;page++) {
+          const data=await api('/shift-reports/video/inbox'+(after?'?after='+encodeURIComponent(after):''), { signal: request.signal });
+          out=parseNyraFeed(data,companyId);
+          if (!isCurrent()) return;
+          for(const c of out.captures)scan.set(c.id,c);
+          after=data.next||null;
+          updates=tracker.observe(after?out.captures:[...scan.values()],out.enabled,{complete:!after});
+          setSnapshot({scope,...out,captures:updates.cards,cards:updates.cards,available:true,loading:false,error:''});
+          if(updates.newLive.length)setNotice({scope,id:updates.newLive.at(-1)});
+          tone.setCalls(updates.cards.filter(c=>confirmedLive(c)&&!c.first_viewed_at).map(c=>c.id));
+          if(!after){scan=new Map();break;}
+        }
+        if(!out.enabled){tone.pause();setSelected(null);setNotice(null);}
       } catch (error) {
         if (!isCurrent()) return;
         if ([401, 403].includes(error.status)) {
           denied = true; tracker.clear(); tone.pause(); setSelected(null); setNotice(null);
           setSnapshot({ ...empty(scope), denied: true, loading: false, error: 'Η πρόσβαση στη ζωντανή εικόνα δεν είναι διαθέσιμη.' });
         } else {
+          tone.setCalls([]);
           setSnapshot(previous => ({ ...(previous.scope === scope ? previous : empty(scope)), scope,
             available: false, loading: false, error: 'Η κατάσταση μετάδοσης δεν είναι επιβεβαιωμένη. Αναμένεται επανασύνδεση.' }));
         }
-      } finally { clearTimeout(deadline); abort.signal.removeEventListener('abort', cancel); busy = false; }
+      } finally { clearTimeout(deadline); abort.signal.removeEventListener('abort', cancel); busy = false; if(dirty&&active){dirty=false;queueMicrotask(load);} }
     };
+    refresh.current=load;
     void load();
     const timer = setInterval(load, 5000);
-    return () => { active = false; abort.abort(); clearInterval(timer); tracker.clear(); };
+    return () => { active = false; abort.abort(); clearInterval(timer); tracker.clear(); refresh.current=()=>{}; };
   }, [api, scope, allowed, current, companyId, ready, tracker, tone]);
 
+  useEffect(()=>{
+    if(!allowed||!current)return;
+    const abort=new AbortController();let retry;
+    const connect=async()=>{
+      try{
+        const response=await fetch(baseUrl+'/shift-reports/video/hints',{headers:getDashboardAuthHeaders(session),signal:abort.signal,cache:'no-store',redirect:'error'});
+        if(!response.ok||!response.body)return;
+        const reader=response.body.getReader(),decoder=new TextDecoder();let pending='';
+        while(!abort.signal.aborted){const {done,value}=await reader.read();if(done)break;pending+=decoder.decode(value,{stream:true});if(pending.length>8192)throw Error('NYRA_HINT_INVALID');let end;while((end=pending.indexOf('\n\n'))>=0){const event=pending.slice(0,end);pending=pending.slice(end+2);if(event.includes('event: refresh'))void refresh.current();}}
+      }catch{/* five-second authenticated polling remains authoritative */}
+      if(!abort.signal.aborted)retry=setTimeout(connect,5000);
+    };
+    void connect();return()=>{abort.abort();clearTimeout(retry);};
+  },[baseUrl,identity,allowed,current]);
+  const acknowledge=useCallback(async capture=>{
+    if(!allowed||!current)return;
+    if(capture.report_status==='NEW')await api('/shift-reports/'+capture.report_id+'/read',{method:'PATCH'});
+    await api('/shift-reports/'+capture.report_id+'/acknowledge',{method:'PATCH'});
+    await refresh.current();
+  },[api,allowed,current]);
+  const canAcknowledge=hasDashboardPermission(session?.user,'shift_reports.acknowledge');
   const openViewer = useCallback(capture => {
     if (!allowed || !current || state.denied || scope !== nyraScope(readDashboardSession(), ready)) return;
     const fresh = state.captures.find(c => c.id === capture.id);
@@ -112,7 +143,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
     {children}
     {createPortal(<>
       <Nyra key={scope} {...state} allowed={allowed && current && !state.denied} tone={tone} onView={openViewer}
-        newLiveId={notice?.scope === scope ? notice.id : null} onOpenReport={openReport} />
+        newLiveId={notice?.scope === scope ? notice.id : null} onOpenReport={openReport} onAcknowledge={canAcknowledge?acknowledge:null} />
       {allowed && current && !state.denied && selected?.scope === scope && <LiveViewer capture={selected.capture} api={api} onClose={() => setSelected(null)} />}
     </>, document.body)}
   </LiveVideoContext.Provider>;
