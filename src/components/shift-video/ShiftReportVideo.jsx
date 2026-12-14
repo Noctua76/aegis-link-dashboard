@@ -32,7 +32,7 @@ export function LiveViewer({capture,api,onClose}){
    sdkRoom.on(sdk.RoomEvent.TrackUnsubscribed,(track,_publication,participant)=>{if(participant.identity!=='publisher-'+capture.id)return;if(track.kind==='video')end('Η μετάδοση διακόπηκε.');else{if(audio.current)audio.current.srcObject=null;setHasAudio(false);}});
    sdkRoom.on(sdk.RoomEvent.Disconnected,()=>end('Η σύνδεση τερματίστηκε.'));sdkRoom.on(sdk.RoomEvent.Reconnecting,()=>{void stopTalk();if(alive)setStatus('Η μετάδοση διακόπηκε · επανασύνδεση…');});
    await sdkRoom.connect(access.url,access.token,{autoSubscribe:true});if(alive)setTalkReady(true);if(!alive){await sdkRoom.disconnect();return;}
-   timer=setInterval(async()=>{try{await api('/shift-reports/video/leases/'+lease+'/renew',{method:'POST',signal:abort.signal});}catch{end('Η πρόσβαση ή η ζωντανή λήψη έληξε.');}},5000);
+   timer=setInterval(async()=>{try{const renewed=await api('/shift-reports/video/leases/'+lease+'/renew',{method:'POST',signal:abort.signal});if(talkingTrack&&renewed.talk_owned===false){await stopTalk();if(alive)setFailure('Το δικαίωμα ομιλίας έληξε. Η εικόνα συνεχίζεται.');}}catch{end('Η πρόσβαση ή η ζωντανή λήψη έληξε.');}},5000);
   }catch(error){if(alive)end(error.message);}})();
   return()=>{alive=false;ended=true;void stopTalk();if(alive)setTalkReady(false);clearInterval(timer);clearTimeout(frameRetry);if(frameId)video.current?.cancelVideoFrameCallback?.(frameId);abort.abort();void sdkRoom?.disconnect();for(const element of [video.current,audio.current])if(element){element.pause();element.srcObject=null;}if(lease)void api('/shift-reports/video/leases/'+lease,{method:'DELETE'}).catch(()=>{});};
  },[api,capture.id]);
