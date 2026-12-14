@@ -143,6 +143,7 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
     rows = [live(1, { live_room_id: uuid(999) })];
     for (const page of [a, b]) { await tick(page); await page.waitForSelector('.nyra-view'); assert.equal(await page.$$('.nyra-message').then(v => v.length), 1); assert.equal(await page.evaluate(() => window.__nyraTones), 1); }
     telemetry = 'failure'; await tick(a); await a.waitForSelector('.nyra-notice'); assert.equal(await a.$('.nyra-view'), null); assert.equal(await a.$$('.nyra-message').then(v => v.length), 1);
+    assert.match(await a.$eval('.nyra-message h3', e => e.textContent), /άγνωστη/);
     telemetry = 'malformed'; await tick(a); assert.equal(await a.$('.nyra-view'), null);
     telemetry = 'ok'; await tick(a); await a.waitForSelector('.nyra-view'); assert.equal(await a.evaluate(() => window.__nyraTones), 1);
     checks.push('reconnection updates one card; 503/malformed telemetry removes live certainty and action, recovery does not repeat sound');

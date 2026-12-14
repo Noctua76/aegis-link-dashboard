@@ -33,10 +33,11 @@ export default function Nyra({ cards, loading, enabled, available, error, allowe
         {soundError && <p className="nyra-notice" role="status">{soundError}</p>}
         {allowed && !loading && !error && !cards.length && <p className="nyra-empty">{enabled ? 'Δεν υπάρχει επιβεβαιωμένη ζωντανή μετάδοση.' : 'Η ζωντανή εικόνα δεν είναι ενεργοποιημένη για αυτή την εταιρεία.'}</p>}
         {allowed && cards.map(c => {
-          const live = available && !c.unconfirmed && confirmedLive(c), ended = available && !c.unconfirmed && c.recording_state === 'STOPPED';
+          const uncertain = !available || c.unconfirmed;
+          const live = !uncertain && confirmedLive(c), ended = !uncertain && c.recording_state === 'STOPPED';
           return <article className={`nyra-message ${live ? 'nyra-message-live' : ''}`} key={c.id} data-capture-id={c.id}>
-            <div className="nyra-message-meta"><span className={live ? 'nyra-live-label' : 'nyra-state-label'}>{live ? '● LIVE' : ended ? 'Τερματίστηκε' : 'Εκτός μετάδοσης · μη επιβεβαιωμένο live'}</span><time dateTime={c.recording_started_at || c.started_at || undefined}>{nyraTime(c.recording_started_at || c.started_at)}</time></div>
-            <h3>{live ? 'Ξεκίνησε ζωντανή εικόνα' : ended ? 'Η μετάδοση έληξε' : 'Η μετάδοση δεν είναι ενεργή'}</h3>
+            <div className="nyra-message-meta"><span className={live ? 'nyra-live-label' : 'nyra-state-label'}>{live ? '● LIVE' : ended ? 'Τερματίστηκε' : uncertain ? 'Μη επιβεβαιωμένη κατάσταση' : 'Εκτός μετάδοσης'}</span><time dateTime={c.recording_started_at || c.started_at || undefined}>{nyraTime(c.recording_started_at || c.started_at)}</time></div>
+            <h3>{live ? 'Ξεκίνησε ζωντανή εικόνα' : ended ? 'Η μετάδοση έληξε' : uncertain ? 'Η κατάσταση μετάδοσης είναι άγνωστη' : 'Η μετάδοση διακόπηκε'}</h3>
             <p className="nyra-message-source">{c.site_name || 'Άγνωστη φύλαξη'} · {c.guard_name || 'Άγνωστος φύλακας'}</p>
             {live && <button type="button" className="nyra-view" onClick={() => onView(c)}>Προβολή τώρα <span aria-hidden="true">→</span></button>}
             {ended && c.report_id && <p className="nyra-report-ref">Αναφορά #{c.report_id}</p>}
