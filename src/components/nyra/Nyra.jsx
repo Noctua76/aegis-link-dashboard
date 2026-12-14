@@ -44,6 +44,7 @@ export default function Nyra({ cards, loading, enabled, available, error, allowe
             <div className="nyra-message-meta"><span className={live ? 'nyra-live-label' : 'nyra-state-label'}>{live ? '● LIVE' : ended ? 'Τερματίστηκε' : uncertain ? 'Μη επιβεβαιωμένη κατάσταση' : 'Εκτός μετάδοσης'}</span><time dateTime={c.recording_started_at || c.started_at || undefined}>{nyraTime(c.recording_started_at || c.started_at)}</time></div>
             <h3>{live ? 'Ξεκίνησε ζωντανή εικόνα' : ended ? 'Η μετάδοση έληξε' : uncertain ? 'Η κατάσταση μετάδοσης είναι άγνωστη' : 'Η μετάδοση διακόπηκε'}</h3>
             <p className="nyra-message-source">{c.site_name || 'Άγνωστη φύλαξη'} · {c.guard_name || 'Άγνωστος φύλακας'}</p>
+            {c.retention_version===1&&!c.live_confirmed_at&&<p className="nyra-report-ref">Ιστορική λήψη · η προηγούμενη σύνδεση live δεν έχει διατηρημένο αποδεικτικό.</p>}
             {c.first_viewed_at&&<p className="nyra-report-ref">Προβλήθηκε · {c.first_viewed_by_name||'Εξουσιοδοτημένος χρήστης'} · {nyraTime(c.first_viewed_at)}</p>}
             {live && <button type="button" className="nyra-view" onClick={() => onView(c)}>Προβολή τώρα <span aria-hidden="true">→</span></button>}
             {ended && (/^[1-9]\d*$/.test(String(c.report_id || ''))
