@@ -10,7 +10,7 @@ const require = createRequire(import.meta.url), puppeteer = require(process.env.
 const root = process.env.AEGIS_NYRA_BASELINE || fileURLToPath(new URL('..', import.meta.url)), output = process.env.AEGIS_NYRA_SCREENSHOTS;
 const baseline = Boolean(process.env.AEGIS_NYRA_BASELINE);
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const permissions = ['dashboard.view', 'sites.view', 'shift_reports.view', 'shift_reports.live_view'];
+const permissions = ['dashboard.view', 'sites.view', 'shift_reports.view', 'shift_reports.live_view', 'shift_reports.video_view', 'exports.view'];
 const site = { id: 1, site_id: 1, company_id: 1, name: 'ALD Synthetic Residence', site_name: 'ALD Synthetic Residence', site_code: 'SYN-001', location: 'Synthetic City', status: 'active', status_class: 'normal', status_label: 'Normal', guards_assigned: 1, on_duty: 1 };
 const live = (id = 1, extra = {}) => ({ id: uuid(id), mode: 'LIVE', company_id: 1, report_id: null, connection_state: 'CONNECTED', recording_state: 'RECORDING', site_name: site.name, guard_name: 'Synthetic Guard Alpha', started_at: '2026-12-14T08:45:00Z', recording_started_at: '2026-12-14T08:45:00Z', shift_start: '2026-12-14T07:00:00', shift_end: '2026-12-14T15:00:00', ...extra });
 
@@ -20,40 +20,42 @@ const live = (id = 1, extra = {}) => ({ id: uuid(id), mode: 'LIVE', company_id: 
 const fakeSdk = `export const RoomEvent={TrackSubscribed:'track',TrackUnsubscribed:'untrack',Disconnected:'disconnected',Reconnecting:'reconnecting'};
 export class Room { constructor(){this.handlers={};} on(n,f){this.handlers[n]=f;return this;} async connect(url,token){window.__nyraRooms.push({url,token});this.canvas=document.createElement('canvas');this.canvas.width=320;this.canvas.height=180;const c=this.canvas.getContext('2d');const paint=()=>{c.fillStyle='#153f35';c.fillRect(0,0,320,180);c.fillStyle='#eaf4ef';c.font='18px sans-serif';c.fillText('SYNTHETIC CAMERA ONLY',20,90);};paint();this.timer=setInterval(paint,100);this.stream=this.canvas.captureStream(10);this.handlers.track?.({kind:'video',attach:v=>{v.srcObject=this.stream;}});} async disconnect(){clearInterval(this.timer);this.stream?.getTracks().forEach(t=>t.stop());} }`;
 
-test('NYRA: two authorized users on different pages, single tones, correct viewer, isolation and closed owl only', { timeout: 180000 }, async () => {
+test('NYRA: automatic opening, per-user sound, report refresh and exact authorized report navigation', { timeout: 180000 }, async () => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-nyra-'));
   const entry = `import React,{StrictMode} from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
   const server = await createServer({ root, cacheDir, define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-api.invalid') }, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'synthetic-nyra', enforce: 'pre', resolveId(id) { if (id === '/__nyra.jsx') return id; if (id === 'livekit-client') return '\0nyra-livekit'; }, load(id) { if (id === '/__nyra.jsx') return entry; if (id === '\0nyra-livekit') return fakeSdk; }, configureServer(s) { s.middlewares.use('/__nyra', async (req, res, next) => { if (req.url !== '/' && req.url !== '') return next(); res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(await s.transformIndexHtml('/__nyra', '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__nyra.jsx"></script>')); }); } }] });
-  const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [];
-  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false;
+  const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [], deniedReportDetails = new Set();
+  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false;
+  const report = (id, extra = {}) => ({ id, company_id: 1, company_name: 'ALD Synthetic Company', site_id: 1, site_name: site.name, guard_id: 7, guard_name: 'Synthetic Guard Alpha', session_id: 700, report_number: 'SR-SYNTHETIC-' + id, category: 'OBSERVATION', priority: 'IMPORTANT', status: 'ACKNOWLEDGED', message: 'Synthetic report ' + id, created_at: '2026-12-14T08:46:00Z', scheduled_shift_start: '2026-12-14T07:00:00', scheduled_shift_end: '2026-12-14T15:00:00', attachment_count: 0, attachments: [], events: [], ...extra });
+  let reportRows = Array.from({ length: 16 }, (_, i) => report(100 + i));
   const openPages = [];
   try {
     await server.listen(); const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
     browser = await puppeteer.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || await puppeteer.executablePath(), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
-    async function user(token, userId, menu, extra = {}) {
+    async function user(token, userId, menu, extra = {}, realReports = false) {
       const context = await browser.createBrowserContext(); contexts.push(context); const page = await context.newPage(); openPages.push(page);
       states.set(token, { id: userId, username: `synthetic.${userId}`, company_id: 1, effective_company_id: 1, effective_company_name: 'ALD Synthetic Company', role: 'supervisor', access_mode: 'standard', permissions: [...permissions], ...extra });
       await page.setViewport({ width: 1440, height: 1000 }); await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
       await page.emulateTimezone('Europe/Athens');
-      await page.evaluateOnNewDocument((token, menu, u) => {
+      await page.evaluateOnNewDocument((token, menu, u, realReports) => {
         localStorage.setItem('aegis-current-user', JSON.stringify({ session_token: token, user: u })); localStorage.setItem('aegis-active-menu', menu);
         window.__nyraPolls = new Map(); window.__nyraRooms = []; window.__nyraTones = 0;
         let next = -1; const interval = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
-        window.setInterval = (fn, ms, ...args) => { if (ms !== 5000) return interval(fn, ms, ...args); const id = next--; window.__nyraPolls.set(id, () => fn(...args)); return id; };
+        window.setInterval = (fn, ms, ...args) => { if (ms !== 5000 && (ms !== 4000 || realReports)) return interval(fn, ms, ...args); const id = next--; window.__nyraPolls.set(id, { ms, run: () => fn(...args) }); return id; };
         window.clearInterval = id => { if (id < 0) window.__nyraPolls.delete(id); else clear(id); };
-        window.__nyraTick = () => Promise.all([...window.__nyraPolls.values()].map(fn => fn()));
+        window.__nyraTick = ms => Promise.all([...window.__nyraPolls.values()].filter(p => !ms || p.ms === ms).map(p => p.run()));
         const Audio = window.AudioContext;
         if (Audio) window.AudioContext = class extends Audio { createOscillator() { const oscillator = super.createOscillator(), start = oscillator.start.bind(oscillator); oscillator.start = (...a) => { window.__nyraTones++; start(...a); }; return oscillator; } };
-      }, token, menu, states.get(token));
+      }, token, menu, states.get(token), realReports);
       await page.setRequestInterception(true); page.on('pageerror', e => errors.push(e.message));
       page.on('request', async r => {
         if (r.url().startsWith(origin) || /^(data:|blob:|about:)/.test(r.url())) return r.continue();
         const url = new URL(r.url()); if (url.hostname !== 'synthetic-api.invalid') { external.push(url.origin); return r.abort(); }
-        const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET,POST,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Authorization,Content-Type' };
+        const headers = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS', 'Access-Control-Allow-Headers': 'Authorization,Content-Type' };
         if (r.method() === 'OPTIONS') return r.respond({ status: 204, headers });
         const bearer = r.headers().authorization?.replace('Bearer ', ''), u = states.get(bearer);
-        calls.push({ token: bearer, path: url.pathname, method: r.method() });
-        assert.ok(r.method() === 'GET' || url.pathname === '/admin/heartbeat' || /^\/shift-reports\/video\/(captures|leases)\//.test(url.pathname), 'No alert, provider, upload or report submission endpoint');
+        calls.push({ token: bearer, path: url.pathname, search: url.search, method: r.method(), at: Date.now() });
+        assert.ok(r.method() === 'GET' || url.pathname === '/admin/heartbeat' || /^\/shift-reports\/video\/(captures|leases)\//.test(url.pathname) || (r.method() === 'PATCH' && /^\/shift-reports\/\d+\/(read|acknowledge)$/.test(url.pathname)), 'No alert, provider, upload or report submission endpoint');
         let data = { status: 'ok' }, status = 200;
         if (!u) { status = 401; data = { status: 'error', code: 'AUTH_SESSION_INVALID' }; }
         else if (url.pathname === '/auth/context') data = { auth: { ...u } };
@@ -74,17 +76,32 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
         else if (url.pathname === '/guards') data = { status: 'ok', guards: [] };
         else if (url.pathname === '/dashboard/metrics') data = { activeIncidents: 0, alertsToday: 0, responseTime: '—', guardsOnDuty: 0 };
         else if (url.pathname === '/dashboard/incident-timeline') data = { status: 'normal' };
-        else if (url.pathname === '/shift-reports') data = { status: 'ok', reports: [], summary: { NEW: 0, READ: 0, ACKNOWLEDGED: 0, TODAY: 0 } };
-        else if (url.pathname === '/shift-reports/unread-count') data = { status: 'ok', unread: 0 };
+        else if (url.pathname === '/shift-reports' || url.pathname === '/shift-reports/unread-count' || /^\/shift-reports\/\d+(?:\/video)?$/.test(url.pathname)) {
+          const authorized = u.permissions.includes('shift_reports.view');
+          const tenantRows = reportRows.filter(x => x.company_id === u.effective_company_id);
+          if (!authorized) { status = 403; data = { status: 'error', message: 'Permission denied' }; }
+          else if (reportFailure) { status = 503; data = { status: 'error', message: 'Synthetic report service unavailable' }; }
+          else if (url.pathname === '/shift-reports/unread-count') data = { status: 'ok', unread: tenantRows.filter(x => x.status === 'NEW').length };
+          else if (url.pathname === '/shift-reports') {
+            const reports = tenantRows.filter(x => ['site_id','guard_id','priority','status','category'].every(k => !url.searchParams.get(k) || String(x[k]) === url.searchParams.get(k)));
+            data = { status: 'ok', reports, summary: { NEW: reports.filter(x => x.status === 'NEW').length, READ: 0, ACKNOWLEDGED: reports.filter(x => x.status === 'ACKNOWLEDGED').length, TODAY: reports.length } };
+          } else {
+            const found = tenantRows.find(x => x.id === Number(url.pathname.split('/')[2]));
+            if (!found) { status = 404; data = { status: 'error', message: 'Report unavailable' }; }
+            else if (deniedReportDetails.has(bearer)) { status = 403; data = { status: 'error', message: 'Report access denied' }; }
+            else if (url.pathname.endsWith('/video')) data = { status: 'ok', video: rows.find(c => Number(c.report_id) === found.id) || null };
+            else data = { status: 'ok', report: found };
+          }
+        }
         await r.respond({ status, headers, contentType: 'application/json', body: JSON.stringify(data) }).catch(() => {});
       });
       await page.goto(origin + '/__nyra'); await page.waitForSelector('.sidebar-item');
       return page;
     }
     const snap = async (page, name) => { if (output) { fs.mkdirSync(output, { recursive: true }); await page.screenshot({ path: path.join(output, name + '.png'), fullPage: false }); } };
-    const navigate = async (page, text) => { await page.evaluate(text => [...document.querySelectorAll('.sidebar-item')].find(e => e.textContent.trim() === text)?.click(), text); await page.waitForFunction(text => [...document.querySelectorAll('main h1')].some(e => e.textContent.trim() === text), {}, text); };
+    const navigate = async (page, text) => { await page.evaluate(text => [...document.querySelectorAll('.sidebar-item')].find(e => e.textContent.trim() === text)?.click(), text); await page.waitForFunction(text => [...document.querySelectorAll('main h1')].some(e => e.textContent.trim() === (text === 'Dashboard' ? 'Aegis Link Operations Console' : text)), {}, text); };
     const count = (token, part) => calls.filter(c => c.token === token && c.path === part).length;
-    const tick = page => page.evaluate(() => window.__nyraTick());
+    const tick = (page, ms) => page.evaluate(ms => window.__nyraTick(ms), ms);
     const closedOnly = async page => {
       assert.equal(await page.$('.nyra-panel'), null);
       assert.equal(await page.$eval('.nyra-widget', e => e.children.length), 1);
@@ -104,19 +121,25 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
       const pageWidth = await page.$eval('main', e => ({ left: e.getBoundingClientRect().left, width: e.getBoundingClientRect().width }));
       await page.click('.nyra-launcher'); await page.waitForSelector('.nyra-panel');
       assert.deepEqual(await page.$eval('main', e => ({ left: e.getBoundingClientRect().left, width: e.getBoundingClientRect().width })), pageWidth, 'opening NYRA never changes the application layout');
-      await page.click('.nyra-icon-button[aria-pressed]'); await page.waitForSelector('.nyra-icon-button[aria-pressed="true"]');
+      await page.waitForSelector('.nyra-icon-button[aria-pressed="true"]');
+      if (page === b) {
+        await page.click('.nyra-icon-button[aria-pressed]'); await page.waitForSelector('.nyra-icon-button[aria-pressed="false"]');
+        assert.equal(await page.evaluate(() => localStorage.getItem('aegis-nyra-sound:v1:12')), 'muted');
+      }
       await page.click('.nyra-close'); await closedOnly(page);
     }
+    await b.reload(); await b.waitForSelector('.nyra-launcher'); await b.click('.nyra-launcher');
+    await b.waitForSelector('.nyra-icon-button[aria-pressed="false"]'); await b.click('.nyra-close');
+    checks.push('sound defaults on; user-specific mute survives refresh; ready audio is unlocked by ordinary page interaction');
     const baselineCalls = count('SYNTHETIC-A', '/shift-reports/video/live'); await tick(a);
     assert.equal(count('SYNTHETIC-A', '/shift-reports/video/live') - baselineCalls, 1, 'one shared live request per existing interval');
     rows = [live(1, { recording_state: 'STARTING', connection_state: 'DISCONNECTED' })];
     for (const page of [a, b]) { await tick(page); assert.equal(await page.evaluate(() => window.__nyraTones), 0); await closedOnly(page); }
     rows = [live()];
-    for (const page of [a, b]) { await tick(page); await page.waitForFunction(() => window.__nyraTones === 1); await closedOnly(page); }
-    await snap(a, 'closed-live-dashboard-1440'); await snap(b, 'closed-live-sites-1440');
-    checks.push('two authorized users, different pages, confirmed live only, one native WebAudio tone each, no auto-open or closed badge/bar');
+    for (const page of [a, b]) { await tick(page); await page.waitForSelector('.nyra-message-live'); assert.equal(await page.evaluate(() => window.__nyraTones), page === a ? 1 : 0); }
+    await snap(a, 'auto-open-live-dashboard-1440'); await snap(b, 'auto-open-muted-sites-1440');
+    checks.push('two authorized users on different pages auto-open the same confirmed live; one native WebAudio tone for default-on user, zero for muted user');
     for (const page of [a, b]) {
-      await page.click('.nyra-launcher'); await page.waitForSelector('.nyra-message-live');
       assert.equal(await page.$$('.nyra-message').then(v => v.length), 1);
       assert.match(await page.$eval('.nyra-message', e => e.textContent), /ALD Synthetic Residence.*Synthetic Guard Alpha/s);
       assert.match(await page.$eval('.nyra-message time', e => e.textContent), /^\d{2}:\d{2}$/);
@@ -138,10 +161,13 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
     await b.click('.shift-live-dialog button'); await b.waitForFunction(() => !document.querySelector('.shift-live-dialog'));
     assert.equal(await b.$eval('.nyra-panel', e => e.contains(document.activeElement)), true);
     checks.push('View now opens the existing authorized viewer for the exact capture; real synthetic frames and focus restoration; underlying page unchanged');
+    for (const page of [a, b]) { await page.click('.nyra-close'); await closedOnly(page); }
+    await navigate(a, 'Dashboard'); await closedOnly(a);
     rows = [live(1, { recording_state: 'INTERRUPTED', connection_state: 'DISCONNECTED' })];
-    for (const page of [a, b]) { await tick(page); await page.waitForFunction(() => !document.querySelector('.nyra-view')); }
+    for (const page of [a, b]) { await tick(page); await closedOnly(page); }
     rows = [live(1, { live_room_id: uuid(999) })];
-    for (const page of [a, b]) { await tick(page); await page.waitForSelector('.nyra-view'); assert.equal(await page.$$('.nyra-message').then(v => v.length), 1); assert.equal(await page.evaluate(() => window.__nyraTones), 1); }
+    for (const page of [a, b]) { await tick(page); await closedOnly(page); assert.equal(await page.evaluate(() => window.__nyraTones), page === a ? 1 : 0); }
+    await a.click('.nyra-launcher'); await a.waitForSelector('.nyra-view');
     telemetry = 'failure'; await tick(a); await a.waitForSelector('.nyra-notice'); assert.equal(await a.$('.nyra-view'), null); assert.equal(await a.$$('.nyra-message').then(v => v.length), 1);
     assert.match(await a.$eval('.nyra-message h3', e => e.textContent), /άγνωστη/);
     telemetry = 'malformed'; await tick(a); assert.equal(await a.$('.nyra-view'), null);
@@ -163,12 +189,74 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
     await a.focus('.nyra-launcher'); await a.keyboard.press('Enter'); await a.waitForSelector('.nyra-panel'); await a.keyboard.press('Escape'); await closedOnly(a);
     assert.equal(await a.$eval('.nyra-launcher', e => e === document.activeElement), true);
     checks.push('320/360/390/430/768/1440/1920 responsive, long escaped names, no overflow, 44px controls, keyboard open/close; original owl centered in circular masks');
-    rows = [live(), live(2)]; await tick(a); await a.waitForFunction(() => window.__nyraTones === 2); await closedOnly(a);
-    await b.click('.nyra-icon-button[aria-pressed]'); await b.waitForSelector('.nyra-icon-button[aria-pressed="false"]'); await tick(b); assert.equal(await b.evaluate(() => window.__nyraTones), 1);
-    rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 6 }), live(2)];
-    await a.click('.nyra-launcher'); await tick(a); await a.waitForFunction(() => [...document.querySelectorAll('.nyra-message h3')].some(e => e.textContent === 'Η μετάδοση έληξε'));
-    assert.match(await a.$eval('.nyra-message[data-capture-id="' + uuid(1) + '"]', e => e.textContent), /Αναφορά #6/);
-    checks.push('one additional tone for a different capture, sound-off user stays silent, completion updates original card');
+    rows = [live(), live(2)]; await tick(a); await a.waitForFunction(() => window.__nyraTones === 2); await a.waitForSelector('.nyra-panel');
+    await tick(b); await b.waitForSelector('.nyra-panel'); assert.equal(await b.evaluate(() => window.__nyraTones), 0);
+    rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED' }), live(2)];
+    await tick(a); await a.waitForFunction(() => [...document.querySelectorAll('.nyra-message h3')].some(e => e.textContent === 'Η μετάδοση έληξε'));
+    assert.match(await a.$eval('.nyra-message[data-capture-id="' + uuid(1) + '"]', e => e.textContent), /Αναφορά υπό σύνταξη/);
+    assert.equal(await a.$('.nyra-open-report'), null);
+    reportRows.unshift(report(7, { status: 'NEW' }));
+    rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 7, storage_state: 'UPLOADING' }), live(2)];
+    await tick(a); await a.waitForSelector('.nyra-open-report');
+    rows = [live(2)]; await tick(a); await a.waitForSelector('.nyra-open-report');
+    checks.push('verified terminal report link remains available when the bounded five-minute live feed no longer contains its capture');
+    rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 7, storage_state: 'UPLOADING' }), live(2)]; await tick(a);
+    assert.equal(await a.$eval('main h1', e => e.textContent.trim()), 'Aegis Link Operations Console');
+    await a.click('.nyra-open-report'); await a.waitForSelector('.shift-report-modal');
+    assert.equal(await a.$eval('main h1', e => e.textContent.trim()), 'Shift Reports');
+    assert.match(await a.$eval('.shift-report-detail', e => e.textContent), /SR-SYNTHETIC-7/);
+    await a.waitForFunction(() => document.querySelector('.shift-stored-video')?.textContent.includes('Βίντεο σε αναμονή'));
+    await snap(a, 'exact-report-pending-video-mobile-390');
+    await a.click('.shift-report-close'); await a.click('.nyra-close');
+    await a.setViewport({ width: 1440, height: 1000 });
+    await a.select('.shift-report-filters label:first-child select', '1');
+    await a.select('.shift-report-filters label:nth-child(6) select', 'IMPORTANT');
+    await a.waitForFunction(() => document.querySelectorAll('.shift-report-row').length === 17);
+    await a.evaluate(() => window.scrollTo(0, 500));
+    const scrollBefore = await a.evaluate(() => window.scrollY);
+    const unreadBefore = await a.$eval('.sidebar-badge', e => e.textContent.trim());
+    reportRows.unshift(report(8)); // No video; unread remains one, as in the production stale-list finding.
+    await tick(a, 4000);
+    await a.waitForFunction(() => [...document.querySelectorAll('.shift-report-row')].some(e => e.textContent.includes('SR-SYNTHETIC-8')));
+    assert.equal(await a.$eval('.sidebar-badge', e => e.textContent.trim()), unreadBefore);
+    assert.equal(await a.evaluate(() => window.scrollY), scrollBefore);
+    assert.equal(await a.$eval('.shift-report-filters label:first-child select', e => e.value), '1');
+    assert.equal(await a.$eval('.shift-report-filters label:nth-child(6) select', e => e.value), 'IMPORTANT');
+    for (const id of [7, 8]) assert.equal(await a.$$eval('.shift-report-row', (elements, id) => elements.filter(e => e.textContent.includes('SR-SYNTHETIC-' + id)).length, id), 1);
+    await a.evaluate(() => [...document.querySelectorAll('.shift-report-row')].find(e => e.textContent.includes('SR-SYNTHETIC-7')).click());
+    await a.waitForSelector('.shift-report-detail');
+    await a.$eval('.shift-report-detail', e => { e.scrollTop = 90; });
+    const detailScroll = await a.$eval('.shift-report-detail', e => e.scrollTop);
+    reportFailure = true; await tick(a, 4000); await a.waitForSelector('.shift-report-error');
+    assert.equal(await a.$$('.shift-report-row').then(v => v.length), 18);
+    assert.match(await a.$eval('.shift-report-detail', e => e.textContent), /SR-SYNTHETIC-7/);
+    reportFailure = false; await tick(a, 4000);
+    assert.equal(await a.$eval('.shift-report-detail', e => e.scrollTop), detailScroll);
+    assert.match(await a.$eval('.shift-report-detail', e => e.textContent), /SR-SYNTHETIC-7/);
+    await snap(a, 'report-background-refresh-desktop-1440');
+    await a.click('.shift-report-close');
+    checks.push('ended capture shows draft until linked; Open report navigates from Dashboard into exact existing authorized detail; pending upload does not hide report; unchanged unread count, filters, page/detail scroll and open report preserved across refresh and transient failure');
+    // Use real wall-clock intervals here, without the deterministic four-second test clock.
+    const realtime = await user('SYNTHETIC-REALTIME', 51, 'Shift Reports', {}, true);
+    await realtime.waitForSelector('.shift-report-row');
+    await realtime.waitForSelector('.nyra-panel');
+    assert.equal(await realtime.evaluate(() => window.__nyraTones), 0, 'visual notification does not wait for browser audio permission');
+    await realtime.click('.nyra-close');
+    await realtime.waitForFunction(() => window.__nyraTones === 1);
+    await realtime.click('.nyra-launcher'); await realtime.click('.nyra-close');
+    assert.equal(await realtime.evaluate(() => window.__nyraTones), 1, 'first permitted gesture flushes exactly one pending tone');
+    const submittedAt = Date.now(); reportRows.unshift(report(9, { status: 'NEW' }));
+    await realtime.waitForFunction(() => [...document.querySelectorAll('.shift-report-row')].some(e => e.textContent.includes('SR-SYNTHETIC-9')), { timeout: 5000, polling: 20 });
+    const refreshLatencyMs = Date.now() - submittedAt;
+    assert(refreshLatencyMs <= 5000, 'new report must appear within the foreground target');
+    await realtime.waitForFunction(() => document.querySelector('.sidebar-badge')?.textContent.trim() === '2', { timeout: 5000 });
+    checks.push('real unaccelerated foreground report polling latency ' + refreshLatencyMs + ' ms; menu badge updates independently');
+    await b.waitForSelector('.nyra-panel'); await tick(b); await b.waitForSelector('.nyra-open-report');
+    deniedReportDetails.add('SYNTHETIC-B'); await b.click('.nyra-open-report');
+    await b.waitForFunction(() => document.querySelector('.shift-report-error')?.textContent.includes('Report access denied'));
+    assert.equal(await b.$('.shift-report-modal'), null, 'denied detail cannot fall back to a cached report or NYRA data');
+    deniedReportDetails.delete('SYNTHETIC-B');
+    checks.push('Open report always reauthorizes through the existing detail endpoint; server denial cannot open cached data');
     const foreign = await user('SYNTHETIC-FOREIGN', 21, 'Sites', { company_id: 2, effective_company_id: 2 });
     await foreign.click('.nyra-launcher'); await foreign.waitForFunction(() => document.querySelector('.nyra-empty')?.textContent.includes('Δεν υπάρχει επιβεβαιωμένη'));
     assert.equal(await foreign.$('.nyra-message'), null); assert.equal(await foreign.evaluate(() => window.__nyraTones), 0);
@@ -176,7 +264,14 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
     await denied.click('.nyra-launcher'); assert.equal(await denied.$('.nyra-message'), null); await tick(denied); assert.equal(count('SYNTHETIC-DENIED', '/shift-reports/video/live'), 0);
     const preview = await user('SYNTHETIC-PREVIEW', 41, 'Sites', { access_mode: 'read_only' });
     await preview.click('.nyra-launcher'); await tick(preview); assert.equal(count('SYNTHETIC-PREVIEW', '/shift-reports/video/live'), 0); assert.equal(await preview.$('.nyra-message'), null);
-    checks.push('foreign tenant, missing permission and Preview receive no private notification or tone');
+    const foreignReportStatuses = await foreign.evaluate(async () => Promise.all(['/shift-reports/7','/shift-reports/7/video'].map(async path => (await fetch('http://synthetic-api.invalid' + path, { headers: { Authorization: 'Bearer SYNTHETIC-FOREIGN' } })).status)));
+    assert.deepEqual(foreignReportStatuses, [404, 404]);
+    const noReports = await user('SYNTHETIC-NO-REPORTS', 61, 'Sites', { permissions: ['sites.view'] });
+    await tick(noReports); await closedOnly(noReports);
+    assert.equal(count('SYNTHETIC-NO-REPORTS', '/shift-reports/video/live'), 0);
+    assert.equal(count('SYNTHETIC-NO-REPORTS', '/shift-reports/unread-count'), 0);
+    assert.equal(await noReports.evaluate(async () => (await fetch('http://synthetic-api.invalid/shift-reports/7', { headers: { Authorization: 'Bearer SYNTHETIC-NO-REPORTS' } })).status), 403);
+    checks.push('foreign tenant, missing report/live permission and Preview receive no private notification or tone; foreign detail/playback metadata and unauthorized known-ID requests are rejected');
     // A delayed old-company response cannot reintroduce its card after a storage/session transition.
     rows = [live(3)]; holdNext = true; const inFlight = tick(a);
     const holdDeadline = Date.now() + 5000;
@@ -190,7 +285,7 @@ test('NYRA: two authorized users on different pages, single tones, correct viewe
     const afterDenial = count('SYNTHETIC-B', '/shift-reports/video/live'); await tick(b); assert.equal(count('SYNTHETIC-B', '/shift-reports/video/live'), afterDenial);
     await a.emulateMediaType('print'); assert.equal(await a.$eval('.nyra-widget', e => getComputedStyle(e).display), 'none');
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
-    const result = { checks, users: 5, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };
+    const result = { checks, refreshLatencyMs, users: contexts.length, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };
     console.log(JSON.stringify(result)); if (output) fs.writeFileSync(path.join(output, 'acceptance.json'), JSON.stringify(result, null, 2));
   } finally { releaseHeld?.(); for (const context of contexts) await context.close().catch(() => {}); await browser?.close(); await server.close(); fs.rmSync(cacheDir, { recursive: true, force: true }); }
 });
