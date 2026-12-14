@@ -8,6 +8,7 @@ import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttenti
 import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponses';
 import Patrols from "./pages/Patrols";
 import ShiftReports from "./pages/ShiftReports";
+import LiveVideoProvider from './components/nyra/LiveVideoProvider';
 import { APP_VERSION, APP_BUILD } from "./config/version";
 import aegisLogo from "./assets/aegis-logo.png";
 import reportLogoDataUrl from "./assets/aegis-logo.png?inline";
@@ -1739,6 +1740,7 @@ const renderIncidentLocation = (incident) => {
 };
 
   return (
+    <LiveVideoProvider baseUrl={API_BASE_URL} session={currentUser} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)}>
     <div style={{ display: "flex", minHeight: "100vh", margin: 0 }}>
       <aside
         style={{
@@ -2823,6 +2825,7 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
       <DashboardFooter user={verifiedWorkspaceSession.current?.user} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)} version={APP_VERSION} />
       </main>
     </div>
+    </LiveVideoProvider>
   );
 }
 

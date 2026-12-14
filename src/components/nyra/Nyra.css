@@ -1,0 +1,40 @@
+.nyra-widget { position: fixed; right: max(24px, env(safe-area-inset-right)); bottom: max(24px, env(safe-area-inset-bottom)); z-index: 900; color: #eaf1f6; font-family: inherit; text-align: left; }
+.nyra-launcher { display: block; width: 64px; height: 64px; min-height: 64px; padding: 0; margin: 0 0 0 auto; border: 1px solid #91c9b7; border-radius: 50%; overflow: hidden; background: #0c1012; cursor: pointer; box-shadow: none; line-height: 0; transform: none; }
+.nyra-launcher img, .nyra-avatar { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; border-radius: 50%; }
+.nyra-launcher:hover { border-color: #b7e5d6; background: #0c1012; box-shadow: none; transform: none; }
+.nyra-panel { position: absolute; bottom: calc(64px + 14px); right: 0; display: flex; flex-direction: column; width: min(380px, calc(100vw - 32px)); max-height: min(550px, calc(100dvh - 122px)); box-sizing: border-box; overflow: hidden; border: 1px solid #49616d; border-radius: 15px; background: #182632; box-shadow: 0 10px 24px #0005; }
+.nyra-header { flex: 0 0 auto; display: flex; align-items: center; gap: 9px; padding: 15px 12px 15px 16px; border-bottom: 1px solid #344752; }
+.nyra-header .nyra-avatar { flex: 0 0 40px; width: 40px; height: 40px; border: 1px solid #6c9689; }
+.nyra-title { flex: 1; min-width: 0; }
+.nyra-title h2 { margin: 0; color: #edf4f8; font-size: 20px; font-weight: 750; line-height: 1.2; text-align: left; letter-spacing: .01em; }
+.nyra-title p { margin: 4px 0 0; color: #a7b5c2; font-size: 12px; line-height: 1.4; text-align: left; }
+.nyra-icon-button { flex: 0 0 44px; display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; border-radius: 8px; background: transparent; color: #a9bac6; cursor: pointer; box-shadow: none; transform: none; }
+.nyra-icon-button:hover { color: #f0f7fa; background: #223541; transform: none; box-shadow: none; }
+.nyra-icon-button[aria-pressed="true"] { color: #8de2c0; }
+.nyra-icon-button:disabled { opacity: .45; cursor: default; }
+.nyra-icon-button svg { width: 19px; height: 19px; }
+.nyra-close { font-size: 28px; font-weight: 400; line-height: 1; }
+.nyra-messages { min-height: 0; overflow-y: auto; padding: 14px 18px 20px; scrollbar-width: thin; scrollbar-color: #536877 #182632; }
+.nyra-date { margin: 0 0 16px; color: #a0b0bd; font-size: 11px; text-align: center; }
+.nyra-message { margin: 0 0 12px; padding: 13px; border: 1px solid #374f5b; border-radius: 12px; background: #21323e; overflow-wrap: anywhere; }
+.nyra-message:last-child { margin-bottom: 0; }
+.nyra-message-live { border-color: #4a7567; }
+.nyra-message-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 11px; color: #a9b9c5; font-size: 11px; line-height: 1.4; }
+.nyra-message-meta time { flex-shrink: 0; }
+.nyra-live-label { border-radius: 6px; padding: 4px 8px; background: #153f35; color: #8ce2bf; font-weight: 750; }
+.nyra-state-label { color: #b7c4ce; }
+.nyra-message h3 { margin: 0; color: #edf4f8; font-size: 15px; font-weight: 700; line-height: 1.4; text-align: left; }
+.nyra-message-source { margin: 7px 0 18px; color: #b2c0cb; font-size: 12px; line-height: 1.5; text-align: left; }
+.nyra-view { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bdb4fb; border-radius: 9px; background: #bcb3f6; color: #242542; font-family: inherit; font-size: 14px; font-weight: 750; text-align: left; cursor: pointer; box-shadow: none; transform: none; }
+.nyra-view:hover { color: #18192e; background: #cdc5ff; border-color: #cdc5ff; box-shadow: none; transform: none; }
+.nyra-empty, .nyra-notice, .nyra-report-ref { color: #b6c4ce; margin: 0 0 12px; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; text-align: left; }
+.nyra-notice { color: #f0c482; }
+.nyra-widget button:focus-visible { outline: 2px solid #c9c1ff; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .nyra-widget { right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom)); }
+  .nyra-launcher { width: 56px; height: 56px; min-height: 56px; }
+  .nyra-panel { bottom: 70px; max-height: calc(100dvh - 112px); }
+  .nyra-header { gap: 5px; padding-inline: 12px; }
+  .nyra-messages { padding-inline: 12px; }
+}
+@media print { .nyra-widget { display: none !important; } }
