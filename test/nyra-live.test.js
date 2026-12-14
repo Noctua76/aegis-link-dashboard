@@ -25,11 +25,8 @@ test('scope changes on tenant, session, actor, permission version, role and Prev
   assert.notEqual(nyraScope(s, false), original);
 });
 
-test('only authoritative connected recording creates an initial notification', () => {
-  const t = createNyraTracker();
-  for (const c of [capture(1, { recording_state: 'STARTING' }), capture(1, { connection_state: 'DISCONNECTED' }), capture(1, { recording_state: 'STOPPED' })]) assert.deepEqual(t.observe([c]), { cards: [], newLive: [] });
-  assert.deepEqual(t.observe([capture()]).newLive, [id(1)]);
-  assert.equal(confirmedLive(capture(1, { recording_state: 'INTERRUPTED' })), false);
+test('pending ended captures survive first load; only connected recordings auto-open', () => {
+ const t=createNyraTracker();for(const state of ['STARTING','STOPPED','INTERRUPTED']){const out=t.observe([capture(1,{recording_state:state})],true,{complete:true});assert.equal(out.cards.length,1);assert.deepEqual(out.newLive,[]);}assert.deepEqual(t.observe([capture()]).newLive,[id(1)]);
 });
 
 test('repeated polling and a new room for the same reconnected capture update one card without replay', () => {
@@ -49,11 +46,8 @@ test('two authorized users independently receive every new capture once', () => 
   }
 });
 
-test('missing telemetry or disappearance is unconfirmed, never fabricated completion', () => {
-  const t = createNyraTracker(); t.observe([capture()]);
-  const out = t.observe([]);
-  assert.equal(out.cards.length, 1); assert.equal(out.cards[0].unconfirmed, true); assert.equal(out.cards[0].recording_state, 'RECORDING');
-  assert.deepEqual(t.observe([capture()]).newLive, []);
+test('only a complete authoritative pending snapshot removes an acknowledged card',()=>{
+ const t=createNyraTracker();t.observe([capture()]);assert.equal(t.observe([]).cards.length,1);assert.equal(t.observe([],true,{complete:true}).cards.length,0);
 });
 
 test('explicit completion retains the original source time and report reference', () => {
@@ -65,7 +59,7 @@ test('explicit completion retains the original source time and report reference'
 test('disabling the feature removes notifications while unchanged old captures cannot replay', () => {
   const t = createNyraTracker(); t.observe([capture()]); assert.deepEqual(t.observe([], false), { cards: [], newLive: [] });
   assert.deepEqual(t.observe([capture()]).newLive, []);
-  t.clear(); assert.deepEqual(t.size(), { cards: 0, seen: 0 });
+  t.clear(); assert.deepEqual(t.size(), { cards: 0, seen: 1 });
 });
 
 test('malformed or unavailable telemetry is rejected rather than confirmed empty', () => {
@@ -77,10 +71,12 @@ test('feed filters duplicate ids, foreign-company data, record-only and invalid 
   assert.deepEqual(out.captures.map(c => c.id), [id(1)]);
 });
 
-test('long sessions have bounded notification and deduplication memory', () => {
-  const t = createNyraTracker();
-  for (let n = 1; n <= 10000; n++) t.observe([capture(n)]);
-  assert.deepEqual(t.size(), { cards: NYRA_CARD_LIMIT, seen: NYRA_SEEN_LIMIT });
+test('all pending cards persist, complete snapshots prune acknowledged IDs, reload does not reopen a dismissed capture',()=>{
+ const data=new Map(),storage={getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)};let t=createNyraTracker({key:'user1:tenant1',storage});
+ const pending=Array.from({length:600},(_,n)=>capture(n+1));assert.equal(t.observe(pending,true,{complete:true}).cards.length,600);
+ t=createNyraTracker({key:'user1:tenant1',storage});assert.deepEqual(t.observe(pending,true,{complete:true}).newLive,[]);
+ assert.equal(t.observe([capture(1,{recording_state:'STOPPED'})],true,{complete:true}).cards.length,1);assert.equal(t.size().seen,1);
+ assert.deepEqual(createNyraTracker({key:'user2:tenant1',storage}).observe([capture()]).newLive,[id(1)]);
 });
 
 test('unknown source times remain unknown and valid times use a 24-hour clock', () => {
@@ -88,19 +84,16 @@ test('unknown source times remain unknown and valid times use a 24-hour clock', 
 });
 
 class Audio {
-  static starts = 0;
-  constructor() { this.state = 'suspended'; this.currentTime = 0; this.destination = {}; }
-  async resume() { this.state = 'running'; }
-  async close() { this.state = 'closed'; }
-  createGain() { return { gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} }; }
-  createOscillator() { return { frequency: { setValueAtTime() {} }, connect() {}, disconnect() {}, start() { Audio.starts++; }, stop() {} }; }
+ static starts=0;static nodes=[];
+ constructor(){this.state='suspended';this.currentTime=0;this.destination={};}
+ async resume(){this.state='running';}async close(){this.state='closed';}
+ async decodeAudioData(){return{duration:7};}
+ createBufferSource(){const node={connect(){},disconnect(){},start(){Audio.starts++;},stop(){},onended:null};Audio.nodes.push(node);return node;}
 }
-
-test('default sound preference is on; each newly confirmed capture creates one short local oscillator after audio unlock', async () => {
-  Audio.starts = 0; const t = createNyraTracker(), tone = createNyraTone(() => Audio);
-  assert.equal(tone.play(), false); assert.equal(Audio.starts, 0); assert.equal(await tone.enable(), true);
-  for (const c of [capture(), capture(), capture(1, { connection_state: 'DISCONNECTED' }), capture(), capture(2)]) for (const _id of t.observe([c]).newLive) tone.play();
-  assert.equal(Audio.starts, 2); tone.disable(); assert.equal(tone.play(), false); tone.close();
+const toneOptions=extra=>({load:async()=>new ArrayBuffer(16),locks:null,...extra});
+test('approved WAV rings without overlapping; two original bursts per ten-second playback cycle',async()=>{
+ Audio.starts=0;Audio.nodes=[];let tick;const tone=createNyraTone(()=>Audio,toneOptions({clock:{setTimeout:fn=>{tick=fn;return 1;},clearTimeout:()=>{}}}));
+ tone.setCalls([id(1),id(2)]);assert.equal(Audio.starts,0);await tone.unlock();assert.equal(Audio.starts,1);tone.setCalls([id(2)]);assert.equal(Audio.starts,1);Audio.nodes.at(-1).onended();tick();assert.equal(Audio.starts,2);tone.setCalls([]);assert.equal(tone.status().ringing,false);tone.close();
 });
 
 test('mute is stored by verified user ID, persists across sessions and does not affect a different user', () => {
@@ -116,42 +109,35 @@ test('mute is stored by verified user ID, persists across sessions and does not 
   assert.doesNotThrow(() => saveNyraSound(a, false, { setItem() { throw Error('unavailable'); } }));
 });
 
-test('a default-on blocked new-live tone waits for the permitted gesture and is played once', async () => {
-  Audio.starts = 0;
-  const tone = createNyraTone(() => Audio);
-  assert.deepEqual(tone.status(), { wanted: true, ready: false });
-  tone.play(id(1)); tone.play(id(1));
-  assert.equal(Audio.starts, 0);
-  assert.equal(await tone.unlock(), true);
-  assert.equal(Audio.starts, 1);
-  await tone.unlock(); assert.equal(Audio.starts, 1);
-  tone.close();
+test('blocked sound is truthful; first permitted gesture starts pending incoming calls',async()=>{
+ Audio.starts=0;const tone=createNyraTone(()=>Audio,toneOptions());tone.setCalls([id(1)]);assert.equal(tone.status().ready,false);await tone.unlock();assert.equal(Audio.starts,1);await tone.unlock();assert.equal(Audio.starts,1);tone.close();
 });
-
-test('mute clears queued tones and enabling later does not replay old or muted live events', async () => {
-  Audio.starts = 0; const saved = [], tone = createNyraTone(() => Audio, { persist: value => saved.push(value) });
-  tone.play(id(1)); tone.disable(); tone.play(id(2));
-  assert.equal(await tone.unlock(), false);
-  await tone.enable(); assert.equal(Audio.starts, 0);
-  tone.play(id(3)); assert.equal(Audio.starts, 1);
-  tone.pause(); assert.deepEqual(saved, [false, true]);
-  assert.deepEqual(tone.status(), { wanted: true, ready: false });
-  tone.close(); assert.deepEqual(saved, [false, true], 'scope cleanup never silently persists mute');
+test('mute stops ringing immediately; re-enable resumes only currently unviewed calls',async()=>{
+ Audio.starts=0;const saved=[],tone=createNyraTone(()=>Audio,toneOptions({persist:v=>saved.push(v)}));tone.setCalls([id(1)]);await tone.enable();tone.disable();assert.equal(tone.status().ringing,false);tone.setCalls([]);await tone.enable();assert.equal(Audio.starts,1);assert.deepEqual(saved,[true,false,true]);tone.close();
 });
-
-test('browser-denied or missing audio support never claims enabled sound', async () => {
-  class Blocked extends Audio { async resume() {} }
-  const t = createNyraTone(() => Blocked); assert.equal(await t.enable(), false); assert.equal(t.play(), false); t.close();
-  assert.equal(await createNyraTone(() => null).enable(), false);
+test('Test Sound uses the same recording once, preserves mute and never overlaps ringtone',async()=>{
+ Audio.starts=0;Audio.nodes=[];const saved=[],tone=createNyraTone(()=>Audio,toneOptions({wanted:false,persist:v=>saved.push(v)}));assert.equal(await tone.test(),true);assert.equal(Audio.starts,1);assert.equal(tone.status().wanted,false);assert.deepEqual(saved,[]);Audio.nodes.at(-1).onended();assert.equal(Audio.starts,1);tone.close();
 });
-
-test('audio cleanup supports StrictMode remount and cancels pending enable', async () => {
-  const tone = createNyraTone(() => Audio); assert.equal(await tone.enable(), true); tone.close(); assert.equal(await tone.enable(), true); tone.close();
-  let release; class Slow extends Audio { async resume() { await new Promise(r => { release = r; }); this.state = 'running'; } }
-  const pending = createNyraTone(() => Slow), enable = pending.enable(); pending.disable(); release(); assert.equal(await enable, false); assert.equal(pending.enabled(), false); pending.close();
+test('browser denied, missing decoder and unavailable asset never claim ready',async()=>{
+ class Blocked extends Audio{async resume(){}}
+ const a=createNyraTone(()=>Blocked,toneOptions());assert.equal(await a.enable(),false);a.close();
+ const b=createNyraTone(()=>null,toneOptions());assert.equal(await b.enable(),false);b.close();
+ const c=createNyraTone(()=>Audio,toneOptions({load:async()=>{throw Error('offline');}}));assert.equal(await c.enable(),false);assert.equal(c.status().blocked,true);c.close();
+});
+test('cleanup supports StrictMode remount and pending unlock cancellation',async()=>{
+ const tone=createNyraTone(()=>Audio,toneOptions());await tone.enable();tone.close();assert.equal(await tone.enable(),true);tone.close();
+ let release;class Slow extends Audio{async resume(){await new Promise(r=>release=r);this.state='running';}}
+ const pending=createNyraTone(()=>Slow,toneOptions()),promise=pending.enable();pending.disable();release();assert.equal(await promise,false);pending.close();
+});
+test('approved incoming-call WAV is byte-identical to the Owner-selected source',()=>{
+ const bytes=fs.readFileSync(new URL('../src/assets/nyra-incoming-video-call.wav',import.meta.url));assert.equal(bytes.length,617444);assert.equal(createHash('sha256').update(bytes).digest('hex'),'c0a34cac97ef57c0e9ef121c868bd630ea2c5e0cfd29c4d89e71f2aaaa946619');assert.equal(bytes.toString('ascii',0,4),'RIFF');
 });
 
 test('NYRA asset is the unchanged original WebP; circular masking is presentation only', () => {
   const bytes = fs.readFileSync(new URL('../src/assets/nyra-owl.webp', import.meta.url));
   assert.equal(createHash('sha256').update(bytes).digest('hex'), 'deff2ffa0d55b85f557d94f1ef83262cf77df6c8de2f59fe5e607b0fe7543106'); assert.equal(bytes.length, 33288);
+});
+test('one browser lock owns ringing across tabs, including Test Sound',async()=>{
+ let held=false;const locks={async request(_name,_options,fn){if(held)return fn(null);held=true;try{return await fn({name:'synthetic'});}finally{held=false;}}};
+ Audio.starts=0;const options=toneOptions({locks}),a=createNyraTone(()=>Audio,options),b=createNyraTone(()=>Audio,options);a.setCalls([id(1)]);await a.unlock();await new Promise(r=>setImmediate(r));assert.equal(Audio.starts,1);b.setCalls([id(1)]);await b.unlock();assert.equal(Audio.starts,1);assert.equal(await b.test(),false);assert.equal(Audio.starts,1);a.close();b.close();
 });
