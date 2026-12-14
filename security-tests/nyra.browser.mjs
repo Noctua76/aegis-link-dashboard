@@ -25,7 +25,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
   const entry = `import React,{StrictMode} from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
   const server = await createServer({ root, cacheDir, define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-api.invalid') }, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'synthetic-nyra', enforce: 'pre', resolveId(id) { if (id === '/__nyra.jsx') return id; if (id === 'livekit-client') return '\0nyra-livekit'; }, load(id) { if (id === '/__nyra.jsx') return entry; if (id === '\0nyra-livekit') return fakeSdk; }, configureServer(s) { s.middlewares.use('/__nyra', async (req, res, next) => { if (req.url !== '/' && req.url !== '') return next(); res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(await s.transformIndexHtml('/__nyra', '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__nyra.jsx"></script>')); }); } }] });
   const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [], deniedReportDetails = new Set(), viewed = new Map();
-  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false;
+  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false, ackFailure = false;
   const report = (id, extra = {}) => ({ id, company_id: 1, company_name: 'ALD Synthetic Company', site_id: 1, site_name: site.name, guard_id: 7, guard_name: 'Synthetic Guard Alpha', session_id: 700, report_number: 'SR-SYNTHETIC-' + id, category: 'OBSERVATION', priority: 'IMPORTANT', status: 'ACKNOWLEDGED', message: 'Synthetic report ' + id, created_at: '2026-12-14T08:46:00Z', scheduled_shift_start: '2026-12-14T07:00:00', scheduled_shift_end: '2026-12-14T15:00:00', attachment_count: 0, attachments: [], events: [], ...extra });
   let reportRows = Array.from({ length: 16 }, (_, i) => report(100 + i));
   const openPages = [];
@@ -78,6 +78,12 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         else if (url.pathname === '/guards') data = { status: 'ok', guards: [] };
         else if (url.pathname === '/dashboard/metrics') data = { activeIncidents: 0, alertsToday: 0, responseTime: '—', guardsOnDuty: 0 };
         else if (url.pathname === '/dashboard/incident-timeline') data = { status: 'normal' };
+        else if (r.method()==='PATCH' && /^\/shift-reports\/\d+\/(read|acknowledge)$/.test(url.pathname)) {
+          const found=reportRows.find(x=>x.id===Number(url.pathname.split('/')[2])&&x.company_id===u.effective_company_id),action=url.pathname.split('/')[3];
+          if(!found||!u.permissions.includes('shift_reports.'+action)||u.access_mode==='read_only'){status=403;data={status:'error',code:'PERMISSION_DENIED'};}
+          else if(action==='acknowledge'&&ackFailure){status=503;data={status:'error',message:'Synthetic acknowledgement failure'};}
+          else{found.status=action==='read'?'READ':'ACKNOWLEDGED';rows=action==='read'?rows.map(c=>Number(c.report_id)===found.id?{...c,report_status:'READ'}:c):rows.filter(c=>Number(c.report_id)!==found.id);data={status:'ok',report:found};}
+        }
         else if (url.pathname === '/shift-reports' || url.pathname === '/shift-reports/unread-count' || /^\/shift-reports\/\d+(?:\/video)?$/.test(url.pathname)) {
           const authorized = u.permissions.includes('shift_reports.view');
           const tenantRows = reportRows.filter(x => x.company_id === u.effective_company_id);
@@ -259,6 +265,19 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     assert.equal(await b.$('.shift-report-modal'), null, 'denied detail cannot fall back to a cached report or NYRA data');
     deniedReportDetails.delete('SYNTHETIC-B');
     checks.push('Open report always reauthorizes through the existing detail endpoint; server denial cannot open cached data');
+    // Exercise the real NYRA action, not an optimistic client-only removal.
+    reportRows.push(report(9009,{status:'NEW'}));
+    rows=[live(20,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(21,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(22,{recording_state:'STOPPED',connection_state:'DISCONNECTED'})];
+    const ackUser=await user('SYNTHETIC-ACK',81,'Sites',{permissions:[...permissions,'shift_reports.read','shift_reports.acknowledge']});
+    for(const page of [a,b,ackUser]){await tick(page);if(!await page.$('.nyra-panel'))await page.click('.nyra-launcher');await page.waitForSelector('[data-capture-id="'+uuid(20)+'"]');}
+    const clickAck=()=>ackUser.evaluate(id=>[...document.querySelector('[data-capture-id="'+id+'"] button').parentNode.querySelectorAll('button')].find(x=>x.textContent==='Acknowledge').click(),uuid(20));
+    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('δεν επιβεβαιώθηκε'));
+    for(const id of [20,21])assert.equal(await ackUser.$$('[data-capture-id="'+uuid(id)+'"]').then(x=>x.length),1,'failed ACK retains all linked cards');
+    assert.equal(reportRows.find(x=>x.id===9009).status,'READ');ackFailure=false;await clickAck();await ackUser.waitForFunction(id=>!document.querySelector('[data-capture-id="'+id+'"]'),{},uuid(20));
+    for(const page of [a,b,ackUser]){await tick(page);for(const id of [20,21])assert.equal(await page.$('[data-capture-id="'+uuid(id)+'"]'),null);assert.ok(await page.$('[data-capture-id="'+uuid(22)+'"]'));}
+    assert.equal(reportRows.find(x=>x.id===9009).status,'ACKNOWLEDGED');assert.equal(count('SYNTHETIC-ACK','/shift-reports/9009/acknowledge'),2);assert.ok(count('SYNTHETIC-ACK','/shift-reports/9009/read')>=1);
+    await ackUser.reload();await ackUser.waitForSelector('.nyra-launcher');await ackUser.click('.nyra-launcher');await ackUser.waitForSelector('[data-capture-id="'+uuid(22)+'"]');assert.equal(await ackUser.$('[data-capture-id="'+uuid(20)+'"]'),null);await snap(ackUser,'acknowledgement-sync-desktop-1440');
+    checks.push('Actual NYRA ACK action: existing read/acknowledge endpoints, failed request retains both linked cards, success removes them for all authorized users, unrelated pending remains, refresh cannot resurrect acknowledged cards');
     const foreign = await user('SYNTHETIC-FOREIGN', 21, 'Sites', { company_id: 2, effective_company_id: 2 });
     await foreign.click('.nyra-launcher'); await foreign.waitForFunction(() => document.querySelector('.nyra-empty')?.textContent.includes('Δεν υπάρχει επιβεβαιωμένη'));
     assert.equal(await foreign.$('.nyra-message'), null); assert.equal(await foreign.evaluate(() => window.__nyraTones), 0);
