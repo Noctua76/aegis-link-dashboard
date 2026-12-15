@@ -830,7 +830,22 @@ useEffect(() => { setGuardHistory(null); }, [guardDutyIdentity]);
   const [shiftReportRequest, setShiftReportRequest] = useState(null);
   const reportRequestHandled = useCallback(request => setShiftReportRequest(current => current === request ? null : current), []);
   const [incidentFilter, setIncidentFilter] = useState("All");
-  const [resolutionForms, setResolutionForms] = useState({});
+  const [resolutionState, setResolutionState] = useState(null);
+  const resolutionScope = shiftReportScope;
+  const incidentResolutions = resolutionState?.scope === resolutionScope ? resolutionState.entries : {};
+  const resolutionScopeRef = useRef(resolutionScope);
+  resolutionScopeRef.current = resolutionScope;
+  const pendingResolutions = useRef(new Map());
+  const canResolveIncident = hasPermission("incidents.manage") && !isReadOnlyAccess && !isTenantReadOnly &&
+    !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
+  useEffect(() => {
+    setResolutionState(null);
+    const pending = pendingResolutions.current;
+    return () => {
+      pending.forEach(controller => controller.abort());
+      pending.clear();
+    };
+  }, [resolutionScope]);
   const [guardQuestionnaireResponses, setGuardQuestionnaireResponses] = useState({});
   const [guardQuestionnaireReadState, setGuardQuestionnaireReadState] = useState({});
 const menuItems = authorizationReady
@@ -1260,11 +1275,13 @@ useEffect(() => {
 };
 
 }, [currentUser, authorizationReady]);
+  const visibleIncidents = dashboardIncidents.filter(incident =>
+    incidentResolutions[incident.incidentDbId]?.status !== "confirmed");
   const filteredIncidents =
   incidentFilter === "All"
-    ? dashboardIncidents
+    ? visibleIncidents
     : incidentFilter === "Normal"
-    ? [...dashboardIncidents].sort((a, b) => {
+    ? visibleIncidents.sort((a, b) => {
         const priority = {
           active: 1,
           in_progress: 2,
@@ -1277,11 +1294,19 @@ useEffect(() => {
           (priority[b.status] || 99)
         );
       })
-    : dashboardIncidents.filter(
+    : visibleIncidents.filter(
         (incident) =>
           incident.status?.toLowerCase() ===
           incidentFilter.toLowerCase().replace(" ", "_")
       );
+
+const investigations = incidentFilter === "In Progress" ? [
+  ...filteredIncidents,
+  // Keep the investigation visible when a later poll no longer includes its card.
+  ...Object.values(incidentResolutions).filter(entry => entry.incident &&
+    !filteredIncidents.some(incident => incident.incidentDbId === entry.incident.incidentDbId))
+    .map(entry => entry.incident),
+] : [];
 
 const hasActiveIncident = incidentAttention.counts?.active > 0;
 const hasInProgressIncident = incidentAttention.counts?.inProgress > 0;
@@ -1515,15 +1540,15 @@ const getFlowStatusClass = (status) => {
   return "flow-ready";
 };
 
-const updateResolutionForm = (incidentDbId, field, value) => {
-  setResolutionForms((prev) => ({
-    ...prev,
-    [incidentDbId]: {
-      ...prev[incidentDbId],
-      [field]: value,
-    },
-  }));
+const updateIncidentResolution = (id, update) => {
+  setResolutionState(previous => {
+    const entries = previous?.scope === resolutionScope ? previous.entries : {};
+    return { scope: resolutionScope, entries: { ...entries, [id]: update(entries[id] || {}) } };
+  });
 };
+
+const updateResolutionForm = (id, field, value) =>
+  updateIncidentResolution(id, entry => ({ ...entry, form: { ...entry.form, [field]: value } }));
 
 const loadGuardNotesForIncident = async (incidentDbId) => {
   if (!incidentDbId) return;
@@ -1629,54 +1654,66 @@ const response = await fetch(
   }
 };
 const handleResolveIncident = async (incident) => {
-  const form = resolutionForms[incident.incidentDbId] || {};
+  const id = incident.incidentDbId;
+  const entry = incidentResolutions[id];
+  const pending = pendingResolutions.current;
+  const isCurrent = () => resolutionScope === resolutionScopeRef.current &&
+    resolutionScope === nyraScope(readDashboardSession(), authorizationReady);
+  if (!id || !canResolveIncident || !isCurrent() || pending.has(id) ||
+      ["confirmed", "conflict"].includes(entry?.status)) return;
+
+  const form = entry?.form || {};
+  const request = new AbortController();
+  pending.set(id, request);
+  updateIncidentResolution(id, previous => ({ ...previous, incident, status: "pending", error: "" }));
+  const deadline = setTimeout(() => request.abort(), 15000);
 
   try {
-    await fetch(`${API_BASE_URL}/incidents/${incident.incidentDbId}/resolve`, {
+    const response = await fetch(`${API_BASE_URL}/incidents/${id}/resolve`, {
       method: "POST",
+      signal: request.signal,
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}`,
+        Authorization: `Bearer ${getDashboardSessionToken(currentUser)}`,
       },
       body: JSON.stringify({
         supervisor_notified: true,
-        supervisor_name:
-          form.supervisor_name ||
-          currentUser?.user?.username ||
-          currentUser?.username ||
-          "",
-
+        supervisor_name: form.supervisor_name ?? currentUser?.user?.username ?? currentUser?.username ?? "",
         supervisor_notes: form.supervisor_notes || "",
-
         guard_contacted: true,
-        guard_contacted_name:
-          form.guard_contacted_name ||
-          incident.guard ||
-          "",
-
+        guard_contacted_name: form.guard_contacted_name ?? incident.guard ?? "",
         guard_notes: form.guard_notes || "",
-
         residence_contacted: true,
-        residence_contacted_name:
-          form.residence_contacted_name ||
-          incident.site ||
-          "",
-
+        residence_contacted_name: form.residence_contacted_name ?? incident.site ?? "",
         residence_notes: form.residence_notes || "",
-
         admin_notes: form.admin_notes || "",
-        approved_by:
-          currentUser?.user?.username ||
-          currentUser?.username ||
-          "Unknown admin",
       }),
     });
+    const data = await response.json().catch(() => null);
+    if (!isCurrent()) return;
 
-    setDashboardIncidents((prev) =>
-      prev.filter((item) => item.incidentDbId !== incident.incidentDbId)
-    );
-  } catch (err) {
-    console.error("Resolve incident failed:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
+    if (response.ok && data?.status === "ok" && data.message === "Incident resolved" &&
+        (data.incident_id === undefined || String(data.incident_id) === String(id))) {
+      updateIncidentResolution(id, () => ({ status: "confirmed" }));
+      return;
+    }
+
+    if (response.status === 409 && data?.code === "INCIDENT_ALREADY_RESOLVED" && String(data.incident_id) === String(id)) {
+      updateIncidentResolution(id, previous => ({ ...previous, status: "conflict",
+        error: "This incident has already been resolved. Your changes were not applied." }));
+      return;
+    }
+
+    const error = response.status === 403 ? "You are not authorized to resolve this incident. Your draft is still here."
+      : response.status === 404 ? "This incident is unavailable. Your draft is still here."
+      : "Resolution could not be confirmed. Your draft is still here. Try again.";
+    updateIncidentResolution(id, previous => ({ ...previous, status: "failed", error }));
+  } catch {
+    if (isCurrent()) updateIncidentResolution(id, previous => ({ ...previous, status: "failed",
+      error: "Resolution could not be confirmed. Your draft is still here. Try again." }));
+  } finally {
+    clearTimeout(deadline);
+    if (pending.get(id) === request) pending.delete(id);
   }
 };
 
@@ -2333,168 +2370,93 @@ const renderIncidentLocation = (incident) => {
         </div>
       ))
       : incidentFilter === "In Progress"
-? filteredIncidents.length === 0 ? (
+? investigations.length === 0 ? (
     <div className="empty-incident-state">
       <img src={aegisLogo} alt="Aegis Link" />
       <h2>No Alert In Progress</h2>
       <p>No incidents are currently under investigation.</p>
     </div>
-  ) : filteredIncidents.map((incident, index) => (
-    <div
-      key={index}
-      className="incident-detail-card in-progress"
-    >
-      <h3>🚨 Incident Investigation</h3>
+  ) : investigations.map(incident => {
+    const id = incident.incidentDbId;
+    const resolution = incidentResolutions[id];
+    const form = resolution?.form || {};
+    const pending = resolution?.status === "pending";
+    const conflict = resolution?.status === "conflict";
+    const setField = (field, event) => updateResolutionForm(id, field, event.target.value);
+    return (
+      <div key={id} className="incident-detail-card in-progress">
+        <h3>🚨 Incident Investigation</h3>
 
-<p><strong>Site:</strong> {incident.site}</p>
-<p><strong>Guard:</strong> {incident.guard}</p>
-<p><strong>Incident:</strong> {incident.incidentId}</p>
-{renderIncidentLocation(incident)}
+        <p><strong>Site:</strong> {incident.site}</p>
+        <p><strong>Guard:</strong> {incident.guard}</p>
+        <p><strong>Incident:</strong> {incident.incidentId}</p>
+        {renderIncidentLocation(incident)}
 
-<hr />
+        <fieldset className="incident-resolution-fields" disabled={pending}>
+          <hr />
+          <h4>Supervisor</h4>
+          <label>
+            Supervisor Name
+            <input type="text" value={form.supervisor_name ?? currentUser?.user?.username ?? currentUser?.username ?? ""}
+              onChange={event => setField("supervisor_name", event)} />
+          </label>
+          <label>
+            Supervisor Notes
+            <textarea rows="3" value={form.supervisor_notes ?? ""}
+              onChange={event => setField("supervisor_notes", event)} />
+          </label>
 
-<h4>Supervisor</h4>
+          <hr />
+          <h4>Guard Contact</h4>
+          <label>
+            Guard Contact Name
+            <input type="text" value={form.guard_contacted_name ?? incident.guard ?? ""}
+              onChange={event => setField("guard_contacted_name", event)} />
+          </label>
+          <GuardQuestionnaireResponses
+            rows={guardQuestionnaireReadState[id]?.identity === reportIdentity ? guardQuestionnaireResponses[id] || [] : []}
+            state={guardQuestionnaireReadState[id]?.identity === reportIdentity ? guardQuestionnaireReadState[id].status : "idle"}
+            onLoad={() => loadGuardNotesForIncident(id)}
+          />
+          <label>
+            Additional Guard Information
+            <textarea rows="4" placeholder="Additional information obtained during communication with the guard."
+              value={form.guard_notes ?? ""} onChange={event => setField("guard_notes", event)} />
+          </label>
 
-<label>
-  Supervisor Name
-  <input
-  type="text"
-  defaultValue={
-    currentUser?.user?.username ||
-    currentUser?.username ||
-    ""
-  }
-  onBlur={(e) => {
-    updateResolutionForm(
-      incident.incidentDbId,
-      "supervisor_notified",
-      true
+          <hr />
+          <h4>Residence Contact</h4>
+          <label>
+            Residence Contact Name
+            <input type="text" value={form.residence_contacted_name ?? incident.site ?? ""}
+              onChange={event => setField("residence_contacted_name", event)} />
+          </label>
+          <label>
+            Residence Notes
+            <textarea rows="3" value={form.residence_notes ?? ""}
+              onChange={event => setField("residence_notes", event)} />
+          </label>
+
+          <hr />
+          <h4>Admin Review</h4>
+          <label>
+            Admin Notes
+            <textarea rows="6" value={form.admin_notes ?? ""}
+              onChange={event => setField("admin_notes", event)} />
+          </label>
+        </fieldset>
+
+        {resolution?.error && <p className="incident-resolution-error" role="alert">{resolution.error}</p>}
+        {canResolveIncident && !conflict && <button type="button" className="resolve-button" disabled={pending}
+          aria-busy={pending} onClick={() => handleResolveIncident(incident)}>
+          {pending ? "Resolving…" : "Approve & Resolve"}
+        </button>}
+        {conflict && <button type="button" className="secondary-button" onClick={() => setIncidentFilter("Resolved")}>
+          View resolved incidents
+        </button>}
+      </div>
     );
-
-    updateResolutionForm(
-      incident.incidentDbId,
-      "supervisor_name",
-      e.target.value
-    );
-  }}
-/>
-</label>
-
-<label>
-  Supervisor Notes
-  <textarea
-  rows="3"
-  onChange={(e) =>
-    updateResolutionForm(
-      incident.incidentDbId,
-      "supervisor_notes",
-      e.target.value
-    )
-  }
-/>
-</label>
-
-<hr />
-
-<h4>Guard Contact</h4>
-
-<label>
-  Guard Contact Name
-  <input
-  type="text"
-  defaultValue={incident.guard || ""}
-  onBlur={(e) =>
-    updateResolutionForm(
-      incident.incidentDbId,
-      "guard_contacted_name",
-      e.target.value
-    )
-  }
-/>
-</label>
-
-<GuardQuestionnaireResponses
-  rows={guardQuestionnaireReadState[incident.incidentDbId]?.identity === reportIdentity ? guardQuestionnaireResponses[incident.incidentDbId] || [] : []}
-  state={guardQuestionnaireReadState[incident.incidentDbId]?.identity === reportIdentity ? guardQuestionnaireReadState[incident.incidentDbId].status : "idle"}
-  onLoad={() => loadGuardNotesForIncident(incident.incidentDbId)}
-/>
-<label>
-  Additional Guard Information
-  <textarea
-  rows="4"
-  placeholder="Additional information obtained during communication with the guard."
-  value={
-    resolutionForms[incident.incidentDbId]?.guard_notes || ""
-  }
-  onChange={(e) =>
-    updateResolutionForm(
-      incident.incidentDbId,
-      "guard_notes",
-      e.target.value
-    )
-  }
-/>
-</label>
-
-<hr />
-
-<h4>Residence Contact</h4>
-
-<label>
-  Residence Contact Name
-  <input
-  type="text"
-  defaultValue={incident.site || ""}
-  onBlur={(e) =>
-    updateResolutionForm(
-      incident.incidentDbId,
-      "residence_contacted_name",
-      e.target.value
-    )
-  }
-/>
-</label>
-
-<label>
-  Residence Notes
-  <textarea
-    rows="3"
-    onChange={(e) =>
-      updateResolutionForm(
-        incident.incidentDbId,
-        "residence_notes",
-        e.target.value
-      )
-    }
-  />
-</label>
-
-<hr />
-
-<h4>Admin Review</h4>
-
-<label>
-  Admin Notes
-  <textarea
-    rows="6"
-    onChange={(e) =>
-      updateResolutionForm(
-        incident.incidentDbId,
-        "admin_notes",
-        e.target.value
-      )
-    }
-  />
-</label>
-
-{hasPermission("incidents.manage") && <button
-  className="resolve-button"
-  onClick={() => handleResolveIncident(incident)}
->
-  Approve & Resolve
-</button>}
-    </div>
-  ))
+  })
 
     : incidentFilter === "Resolved"
 ? resolvedIncidents

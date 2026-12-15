@@ -6,10 +6,28 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  const entry=`import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);`;
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'synthetic-attention',resolveId(id){if(id==='/__attention.jsx')return id;},load(id){if(id==='/__attention.jsx')return entry;},configureServer(s){s.middlewares.use('/__attention',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html; charset=utf-8');res.end(await s.transformIndexHtml('/__attention','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__attention.jsx"></script>'));});}}]});
  let browser,mode='ok',company=1,allowed=true,rows=[],release;const errors=[],external=[],calls=[],checks=[];let hold=false;
+ let canManage=false,accessMode='standard',resolutionMode='unavailable',releaseResolution;
+ const submissions=[];
  try{await server.listen();const origin=`http://127.0.0.1:${server.httpServer.address().port}`;browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);await page.setViewport({width:1440,height:1000});
  await page.evaluateOnNewDocument(()=>{const original=window.setInterval.bind(window);window.syntheticPolls=[];window.setInterval=(fn,ms,...args)=>ms===5000?(window.syntheticPolls.push(()=>fn(...args)),-window.syntheticPolls.length):original(fn,ms,...args);window.syntheticTick=()=>{for(const fn of window.syntheticPolls)fn();};localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-ONLY',user:{username:'synthetic.viewer',permissions:['dashboard.view','incidents.view'],company_id:1}}));});
- await page.setRequestInterception(true);page.on('pageerror',e=>errors.push(e.message));page.on('request',async r=>{if(r.url().startsWith(origin)||/^(data:|about:)/.test(r.url()))return r.continue();const url=new URL(r.url());if(url.hostname!=='synthetic-api.invalid'){external.push(url.origin);return r.abort();}const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};if(r.method()==='OPTIONS')return r.respond({status:204,headers});calls.push({path:url.pathname,method:r.method(),authorization:r.headers().authorization,company});assert(r.method()==='GET'||(r.method()==='POST'&&url.pathname==='/admin/heartbeat'));let data={status:'ok'},status=200;
- if(url.pathname==='/auth/context')data={auth:{id:1,username:'synthetic.viewer',company_id:company,effective_company_id:company,tenant_context_company_id:company,role:'supervisor',permissions:allowed?['dashboard.view','incidents.view','sites.view','guards.view','patrols.view','users.view','analytics.view']:['dashboard.view']}};
+ await page.setRequestInterception(true);page.on('pageerror',e=>errors.push(e.message));page.on('request',async r=>{if(r.url().startsWith(origin)||/^(data:|about:)/.test(r.url()))return r.continue();const url=new URL(r.url());if(url.hostname!=='synthetic-api.invalid'){external.push(url.origin);return r.abort();}const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};if(r.method()==='OPTIONS')return r.respond({status:204,headers});calls.push({path:url.pathname,method:r.method(),authorization:r.headers().authorization,company});const resolvePath=url.pathname.match(/^\/incidents\/(\d+)\/resolve$/);
+ assert(r.method()==='GET'||(r.method()==='POST'&&(url.pathname==='/admin/heartbeat'||resolvePath)));let data={status:'ok'},status=200;
+ if(url.pathname==='/auth/context')data={auth:{id:1,username:'synthetic.viewer',company_id:company,effective_company_id:company,tenant_context_company_id:company,role:'supervisor',access_mode:accessMode,
+  permissions:allowed?['dashboard.view','incidents.view','sites.view','guards.view','patrols.view','users.view','analytics.view',...(canManage?['incidents.manage']:[])]:['dashboard.view']}};
+ else if(resolvePath){
+  const id=Number(resolvePath[1]);
+  assert.equal(r.headers().authorization,'Bearer SYNTHETIC-ONLY');
+  submissions.push({id,body:JSON.parse(r.postData())});
+  const result=resolutionMode;
+  if(result==='held-error')await new Promise(resolve=>releaseResolution=resolve);
+  if(result==='lost-receipt'){ rows=[]; return r.abort('failed'); }
+  if(result==='held-error'){status=503;data={status:'error'};}
+  else if(result==='rejected-200')data={status:'error'};
+  else if(result==='wrong-incident')data={status:'ok',message:'Incident resolved',incident_id:id+1};
+  else if(result==='conflict'){status=409;data={status:'error',code:'INCIDENT_ALREADY_RESOLVED',incident_id:id};}
+  else if(result==='forbidden'){status=403;data={status:'error',code:'PERMISSION_DENIED'};}
+  else data={status:'ok',message:'Incident resolved',incident_id:id,already_applied:true};
+ }
  else if(url.pathname==='/incidents/live')throw new Error('Historical incident polling is forbidden');
  else if(url.pathname==='/incidents/site-monitoring'){
   const captured=rows;data={cards:captured.length?[{id:7,site_id:7,name:'Synthetic Site',site:'Synthetic Site',status:captured.at(-1).status,incidentDbId:captured.at(-1).id,incidentId:'SYNTHETIC-INCIDENT',guard:'Synthetic Guard'}]:[],open_incident_counts:{active:captured.filter(r=>r.status==='active').length,in_progress:captured.filter(r=>r.status==='in_progress').length}};
@@ -43,6 +61,71 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  mode='error';await page.reload();await page.waitForFunction(()=>document.querySelector('.sidebar-item[role="button"] .incident-attention-count')?.textContent==='?');assert(!await page.$('.sidebar-item.incident-attention-active'));mode='ok';rows=[{id:5,site_id:7,status:'in_progress'}];await tick();await waitCount(1);checks.push('initial API failure is unknown and recovers');
  rows=[{id:5,site_id:7,status:'resolved'}];await tick();await page.waitForFunction(()=>document.querySelector('.sidebar-item[role="button"]')?.getAttribute('aria-label').includes('0 open'));assert.equal(await count(),null);checks.push('Resolved clears badge only on confirmed response');
  allowed=false;const beforeCalls=calls.filter(c=>c.path==='/incidents/site-monitoring').length;await page.reload();await page.waitForSelector('.sidebar-item');assert.equal(await page.$('.sidebar-item[role="button"]'),null);await tick();assert.equal(calls.filter(c=>c.path==='/incidents/site-monitoring').length,beforeCalls);checks.push('permission removal hides menu and stops incident polling');
+
+ const notes=['Supervisor Name','Supervisor notes','Guard Contact','Guard notes','Residence Contact','Residence notes','Admin notes'];
+ const prepareInvestigation=async()=>{
+  await nav('Live Incidents');await page.waitForSelector('.progress-alert-button');
+  await page.click('.progress-alert-button');await page.waitForSelector('.incident-resolution-fields');
+ };
+ const readDraft=()=>page.$$eval('.incident-resolution-fields input,.incident-resolution-fields textarea',fields=>fields.map(field=>field.value));
+ const resolutionError=()=>page.$eval('.incident-resolution-error',e=>e.textContent);
+ const submitResolution=()=>page.click('.resolve-button');
+ allowed=true;canManage=true;rows=[{id:16,status:'in_progress'}];
+ await page.reload();await prepareInvestigation();
+ const fields=await page.$$('.incident-resolution-fields input,.incident-resolution-fields textarea');
+ assert.equal(fields.length,notes.length);
+ for(const [index,field] of fields.entries()){
+  await field.click({clickCount:3});await field.type(notes[index]);
+ }
+ assert.deepEqual(await readDraft(),notes);
+ resolutionMode='held-error';
+ await page.$eval('.resolve-button',button=>{button.click();button.click();});
+ await page.waitForSelector('.resolve-button:disabled');
+ assert.equal(await page.$eval('.incident-resolution-fields',field=>field.disabled),true);
+ assert.equal(await page.$$('.incident-detail-card.in-progress').then(cards=>cards.length),1);
+ const waitUntil=Date.now()+5000;
+ while(!releaseResolution&&Date.now()<waitUntil)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.ok(releaseResolution);
+ assert.equal(submissions.length,1);
+ assert.equal(submissions[0].body.approved_by,undefined);
+ releaseResolution();releaseResolution=null;
+ await page.waitForSelector('.incident-resolution-error');
+ assert.match(await resolutionError(),/could not be confirmed/);
+ assert.deepEqual(await readDraft(),notes);
+ for(const result of ['rejected-200','wrong-incident','forbidden']){
+  resolutionMode=result;await submitResolution();
+  await page.waitForSelector('.incident-resolution-error');
+  assert.match(await resolutionError(),result==='forbidden'?/not authorized/:/could not be confirmed/);
+  assert.deepEqual(await readDraft(),notes);
+ }
+ resolutionMode='lost-receipt';await submitResolution();await page.waitForSelector('.incident-resolution-error');
+ await tick();await page.waitForFunction(()=>document.querySelector('.sidebar-item[role="button"]')?.getAttribute('aria-label').includes('0 open'));
+ assert.deepEqual(await readDraft(),notes,'unconfirmed request retains the card and every field even when polling omits it');
+ await nav('Dashboard');await nav('Live Incidents');await page.waitForSelector('.incident-resolution-error');
+ assert.deepEqual(await readDraft(),notes,'draft is restored after changing pages');
+ rows=[{id:16,status:'in_progress'}];await tick();await waitCount(1);
+ resolutionMode='confirmed';await submitResolution();
+ await page.waitForSelector('.incident-detail-card.in-progress',{hidden:true});
+ const staleRefresh=page.waitForResponse(response=>response.url().endsWith('/incidents/site-monitoring'));
+ await tick();await staleRefresh;await page.waitForNetworkIdle({idleTime:100});
+ assert.equal(await page.$('.incident-detail-card.in-progress'),null,'a stale poll cannot restore a confirmed investigation');
+ assert.equal(submissions.length,6);
+ assert.ok(submissions.every(submission=>JSON.stringify(submission.body)===JSON.stringify(submissions[0].body)));
+ checks.push('Resolution blocks duplicate clicks, keeps all draft fields on HTTP, JSON, access and network failures, and accepts a matching retry receipt after a lost response');
+
+ rows=[{id:17,status:'in_progress'}];await tick();await page.waitForSelector('.incident-resolution-fields');
+ resolutionMode='conflict';await submitResolution();await page.waitForSelector('.incident-resolution-error');
+ assert.match(await resolutionError(),/already been resolved/);
+ rows=[];await tick();await page.waitForFunction(()=>document.querySelector('.sidebar-item[role="button"]')?.getAttribute('aria-label').includes('0 open'));
+ assert.ok(await page.$('.incident-resolution-fields'));assert.equal(await page.$('.resolve-button'),null);
+ checks.push('Concurrent resolution leaves the losing investigation visible with a conflict notice and prevents another write');
+
+ rows=[{id:18,status:'in_progress'}];canManage=false;
+ await page.reload();await prepareInvestigation();assert.equal(await page.$('.resolve-button'),null);
+ canManage=true;accessMode='read_only';
+ await page.reload();await prepareInvestigation();assert.equal(await page.$('.resolve-button'),null);
+ assert.equal(submissions.length,7);
+ checks.push('Viewer and read-only preview cannot submit a resolution');
  assert.equal(calls.filter(c=>c.path==='/incidents/live').length,0);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);assert(calls.filter(c=>c.path==='/incidents/site-monitoring').every(c=>c.method==='GET'&&c.authorization==='Bearer SYNTHETIC-ONLY'));console.log(JSON.stringify({checks,externalRequests:external.length,pageErrors:errors.length,providerDispatch:0}));
- }finally{await browser?.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
+ }finally{releaseResolution?.();await browser?.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
 });
