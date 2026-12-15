@@ -18,14 +18,14 @@ const live = (id = 1, extra = {}) => ({ id: uuid(id), mode: 'LIVE', company_id: 
 // the existing LiveViewer, its authenticated access/lease endpoints and a real
 // Chromium MediaStream. No external LiveKit room or provider is contacted.
 const fakeSdk = `export const RoomEvent={TrackSubscribed:'track',TrackUnsubscribed:'untrack',Disconnected:'disconnected',Reconnecting:'reconnecting'};
-export class Room { constructor(){this.handlers={};} on(n,f){this.handlers[n]=f;return this;} async connect(url,token){window.__nyraRooms.push({url,token});this.canvas=document.createElement('canvas');this.canvas.width=320;this.canvas.height=180;const c=this.canvas.getContext('2d');const paint=()=>{c.fillStyle='#153f35';c.fillRect(0,0,320,180);c.fillStyle='#eaf4ef';c.font='18px sans-serif';c.fillText('SYNTHETIC CAMERA ONLY',20,90);};paint();this.timer=setInterval(paint,100);this.stream=this.canvas.captureStream(10);this.handlers.track?.({kind:'video',attach:v=>{v.srcObject=this.stream;}});} async disconnect(){clearInterval(this.timer);this.stream?.getTracks().forEach(t=>t.stop());} }`;
+export class Room { constructor(){this.handlers={};} on(n,f){this.handlers[n]=f;return this;} async connect(url,token){window.__nyraRooms.push({url,token});this.canvas=document.createElement('canvas');this.canvas.width=320;this.canvas.height=180;const c=this.canvas.getContext('2d');const paint=()=>{c.fillStyle='#153f35';c.fillRect(0,0,320,180);c.fillStyle='#eaf4ef';c.font='18px sans-serif';c.fillText('SYNTHETIC CAMERA ONLY',20,90);};paint();this.timer=setInterval(paint,100);this.stream=this.canvas.captureStream(10);this.handlers.track?.({kind:'video',attach:v=>{v.srcObject=this.stream;},getRTCStatsReport:async()=>new Map([['video',{type:'inbound-rtp',kind:'video',framesDecoded:1}]])},{trackSid:'TR_SYNTHETIC_CAMERA'},{identity:'publisher-'+token.split(':')[1]});} async disconnect(){clearInterval(this.timer);this.stream?.getTracks().forEach(t=>t.stop());} }`;
 
 test('NYRA: automatic opening, per-user sound, report refresh and exact authorized report navigation', { timeout: 180000 }, async () => {
   const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-nyra-'));
   const entry = `import React,{StrictMode} from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
   const server = await createServer({ root, cacheDir, define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-api.invalid') }, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'synthetic-nyra', enforce: 'pre', resolveId(id) { if (id === '/__nyra.jsx') return id; if (id === 'livekit-client') return '\0nyra-livekit'; }, load(id) { if (id === '/__nyra.jsx') return entry; if (id === '\0nyra-livekit') return fakeSdk; }, configureServer(s) { s.middlewares.use('/__nyra', async (req, res, next) => { if (req.url !== '/' && req.url !== '') return next(); res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(await s.transformIndexHtml('/__nyra', '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__nyra.jsx"></script>')); }); } }] });
-  const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [], deniedReportDetails = new Set();
-  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false;
+  const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [], deniedReportDetails = new Set(), viewed = new Map();
+  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false, ackFailure = false;
   const report = (id, extra = {}) => ({ id, company_id: 1, company_name: 'ALD Synthetic Company', site_id: 1, site_name: site.name, guard_id: 7, guard_name: 'Synthetic Guard Alpha', session_id: 700, report_number: 'SR-SYNTHETIC-' + id, category: 'OBSERVATION', priority: 'IMPORTANT', status: 'ACKNOWLEDGED', message: 'Synthetic report ' + id, created_at: '2026-12-14T08:46:00Z', scheduled_shift_start: '2026-12-14T07:00:00', scheduled_shift_end: '2026-12-14T15:00:00', attachment_count: 0, attachments: [], events: [], ...extra });
   let reportRows = Array.from({ length: 16 }, (_, i) => report(100 + i));
   const openPages = [];
@@ -45,7 +45,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         window.clearInterval = id => { if (id < 0) window.__nyraPolls.delete(id); else clear(id); };
         window.__nyraTick = ms => Promise.all([...window.__nyraPolls.values()].filter(p => !ms || p.ms === ms).map(p => p.run()));
         const Audio = window.AudioContext;
-        if (Audio) window.AudioContext = class extends Audio { createOscillator() { const oscillator = super.createOscillator(), start = oscillator.start.bind(oscillator); oscillator.start = (...a) => { window.__nyraTones++; start(...a); }; return oscillator; } };
+        if (Audio) window.AudioContext = class extends Audio { createBufferSource() { const source = super.createBufferSource(), start = source.start.bind(source); source.start = (...a) => { window.__nyraTones++; start(...a); }; return source; } };
       }, token, menu, states.get(token), realReports);
       await page.setRequestInterception(true); page.on('pageerror', e => errors.push(e.message));
       page.on('request', async r => {
@@ -59,8 +59,10 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         let data = { status: 'ok' }, status = 200;
         if (!u) { status = 401; data = { status: 'error', code: 'AUTH_SESSION_INVALID' }; }
         else if (url.pathname === '/auth/context') data = { auth: { ...u } };
-        else if (url.pathname === '/shift-reports/video/live') {
-          const captured = rows.filter(c => c.company_id === u.effective_company_id).map(c => ({ ...c }));
+        else if (url.pathname === '/shift-reports/video/hints') { status=204; }
+        else if(url.pathname.endsWith('/viewed')){const c=rows.find(c=>c.id===uuid(1));if(c)viewed.set(c.id,new Date().toISOString());data={status:'ok'};}
+        else if (url.pathname === '/shift-reports/video/inbox') {
+          const captured = rows.filter(c => c.company_id === u.effective_company_id).map(c => ({ ...c,first_viewed_at:viewed.get(c.id)||null }));
           if (holdNext && bearer === 'SYNTHETIC-A') { holdNext = false; await new Promise(resolve => { releaseHeld = resolve; }); }
           if (!u.permissions.includes('shift_reports.live_view') || u.access_mode === 'read_only') { status = 403; data = { status: 'error', code: 'PERMISSION_DENIED' }; }
           else if (telemetry === 'failure') { status = 503; data = { status: 'error' }; }
@@ -68,7 +70,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         } else if (url.pathname.match(/^\/shift-reports\/video\/captures\/.*\/live-access$/)) {
           const id = url.pathname.split('/')[4], c = rows.find(c => c.id === id && c.company_id === u.effective_company_id && c.recording_state === 'RECORDING' && c.connection_state === 'CONNECTED');
           if (!c || !u.permissions.includes('shift_reports.live_view') || u.access_mode === 'read_only') { status = 403; data = { status: 'error', code: 'PERMISSION_DENIED' }; }
-          else data = { status: 'ok', url: 'wss://synthetic-sfu.invalid', token: 'SYNTHETIC-LIVE:' + c.id, lease_id: uuid(100 + u.id) };
+          else data = { status: 'ok', url: 'wss://synthetic-sfu.invalid', token: 'SYNTHETIC-LIVE:' + c.id, lease_id: uuid(100 + u.id),receipt:'SYNTHETIC-RECEIPT' };
         } else if (url.pathname === '/sites') data = { status: 'ok', sites: u.effective_company_id === 1 ? [site] : [] };
         else if (url.pathname === '/guards/active') data = { status: 'ok', guards: [], operational: { status: 'ready', guards: [] } };
         else if (url.pathname === '/incidents/site-monitoring') data = { status: 'ok', sites: [], open_incident_counts: { active: 0, in_progress: 0 } };
@@ -76,6 +78,12 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         else if (url.pathname === '/guards') data = { status: 'ok', guards: [] };
         else if (url.pathname === '/dashboard/metrics') data = { activeIncidents: 0, alertsToday: 0, responseTime: '—', guardsOnDuty: 0 };
         else if (url.pathname === '/dashboard/incident-timeline') data = { status: 'normal' };
+        else if (r.method()==='PATCH' && /^\/shift-reports\/\d+\/(read|acknowledge)$/.test(url.pathname)) {
+          const found=reportRows.find(x=>x.id===Number(url.pathname.split('/')[2])&&x.company_id===u.effective_company_id),action=url.pathname.split('/')[3];
+          if(!found||!u.permissions.includes('shift_reports.'+action)||u.access_mode==='read_only'){status=403;data={status:'error',code:'PERMISSION_DENIED'};}
+          else if(action==='acknowledge'&&ackFailure){status=503;data={status:'error',message:'Synthetic acknowledgement failure'};}
+          else{found.status=action==='read'?'READ':'ACKNOWLEDGED';rows=action==='read'?rows.map(c=>Number(c.report_id)===found.id?{...c,report_status:'READ'}:c):rows.filter(c=>Number(c.report_id)!==found.id);data={status:'ok',report:found};}
+        }
         else if (url.pathname === '/shift-reports' || url.pathname === '/shift-reports/unread-count' || /^\/shift-reports\/\d+(?:\/video)?$/.test(url.pathname)) {
           const authorized = u.permissions.includes('shift_reports.view');
           const tenantRows = reportRows.filter(x => x.company_id === u.effective_company_id);
@@ -131,8 +139,8 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     await b.reload(); await b.waitForSelector('.nyra-launcher'); await b.click('.nyra-launcher');
     await b.waitForSelector('.nyra-icon-button[aria-pressed="false"]'); await b.click('.nyra-close');
     checks.push('sound defaults on; user-specific mute survives refresh; ready audio is unlocked by ordinary page interaction');
-    const baselineCalls = count('SYNTHETIC-A', '/shift-reports/video/live'); await tick(a);
-    assert.equal(count('SYNTHETIC-A', '/shift-reports/video/live') - baselineCalls, 1, 'one shared live request per existing interval');
+    const baselineCalls = count('SYNTHETIC-A', '/shift-reports/video/inbox'); await tick(a);
+    assert.equal(count('SYNTHETIC-A', '/shift-reports/video/inbox') - baselineCalls, 1, 'one shared live request per existing interval');
     rows = [live(1, { recording_state: 'STARTING', connection_state: 'DISCONNECTED' })];
     for (const page of [a, b]) { await tick(page); assert.equal(await page.evaluate(() => window.__nyraTones), 0); await closedOnly(page); }
     rows = [live()];
@@ -146,8 +154,8 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     }
     await snap(a, 'open-live-dashboard-1440');
     await navigate(a, 'Shift Reports'); await a.waitForSelector('.shift-live-row');
-    const before = count('SYNTHETIC-A', '/shift-reports/video/live'); await tick(a);
-    assert.equal(count('SYNTHETIC-A', '/shift-reports/video/live') - before, 1, 'reports and NYRA share the feed');
+    const before = count('SYNTHETIC-A', '/shift-reports/video/inbox'); await tick(a);
+    assert.equal(count('SYNTHETIC-A', '/shift-reports/video/inbox') - before, 1, 'reports and NYRA share the feed');
     assert.equal(await a.evaluate(() => window.__nyraTones), 1);
     await navigate(a, 'Sites'); assert.equal(await a.$$('.nyra-message').then(v => v.length), 1);
     checks.push('navigation preserves NYRA and existing Shift Reports list; no duplicate polling or tones');
@@ -198,8 +206,8 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     reportRows.unshift(report(7, { status: 'NEW' }));
     rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 7, storage_state: 'UPLOADING' }), live(2)];
     await tick(a); await a.waitForSelector('.nyra-open-report');
-    rows = [live(2)]; await tick(a); await a.waitForSelector('.nyra-open-report');
-    checks.push('verified terminal report link remains available when the bounded five-minute live feed no longer contains its capture');
+    await tick(a); await a.waitForSelector('.nyra-open-report');
+    checks.push('authoritative pending report link survives repeated snapshots without a five-minute cutoff');
     rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 7, storage_state: 'UPLOADING' }), live(2)]; await tick(a);
     assert.equal(await a.$eval('main h1', e => e.textContent.trim()), 'Aegis Link Operations Console');
     await a.click('.nyra-open-report'); await a.waitForSelector('.shift-report-modal');
@@ -257,18 +265,31 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     assert.equal(await b.$('.shift-report-modal'), null, 'denied detail cannot fall back to a cached report or NYRA data');
     deniedReportDetails.delete('SYNTHETIC-B');
     checks.push('Open report always reauthorizes through the existing detail endpoint; server denial cannot open cached data');
+    // Exercise the real NYRA action, not an optimistic client-only removal.
+    reportRows.push(report(9009,{status:'NEW'}));
+    rows=[live(20,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(21,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(22,{recording_state:'STOPPED',connection_state:'DISCONNECTED'})];
+    const ackUser=await user('SYNTHETIC-ACK',81,'Sites',{permissions:[...permissions,'shift_reports.read','shift_reports.acknowledge']});
+    for(const page of [a,b,ackUser]){await tick(page);if(!await page.$('.nyra-panel'))await page.click('.nyra-launcher');await page.waitForSelector('[data-capture-id="'+uuid(20)+'"]');}
+    const clickAck=()=>ackUser.evaluate(id=>[...document.querySelector('[data-capture-id="'+id+'"] button').parentNode.querySelectorAll('button')].find(x=>x.textContent==='Acknowledge').click(),uuid(20));
+    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('δεν επιβεβαιώθηκε'));
+    for(const id of [20,21])assert.equal(await ackUser.$$('[data-capture-id="'+uuid(id)+'"]').then(x=>x.length),1,'failed ACK retains all linked cards');
+    assert.equal(reportRows.find(x=>x.id===9009).status,'READ');ackFailure=false;await clickAck();await ackUser.waitForFunction(id=>!document.querySelector('[data-capture-id="'+id+'"]'),{},uuid(20));
+    for(const page of [a,b,ackUser]){await tick(page);for(const id of [20,21])assert.equal(await page.$('[data-capture-id="'+uuid(id)+'"]'),null);assert.ok(await page.$('[data-capture-id="'+uuid(22)+'"]'));}
+    assert.equal(reportRows.find(x=>x.id===9009).status,'ACKNOWLEDGED');assert.equal(count('SYNTHETIC-ACK','/shift-reports/9009/acknowledge'),2);assert.ok(count('SYNTHETIC-ACK','/shift-reports/9009/read')>=1);
+    await ackUser.reload();await ackUser.waitForSelector('.nyra-launcher');await ackUser.click('.nyra-launcher');await ackUser.waitForSelector('[data-capture-id="'+uuid(22)+'"]');assert.equal(await ackUser.$('[data-capture-id="'+uuid(20)+'"]'),null);await snap(ackUser,'acknowledgement-sync-desktop-1440');
+    checks.push('Actual NYRA ACK action: existing read/acknowledge endpoints, failed request retains both linked cards, success removes them for all authorized users, unrelated pending remains, refresh cannot resurrect acknowledged cards');
     const foreign = await user('SYNTHETIC-FOREIGN', 21, 'Sites', { company_id: 2, effective_company_id: 2 });
     await foreign.click('.nyra-launcher'); await foreign.waitForFunction(() => document.querySelector('.nyra-empty')?.textContent.includes('Δεν υπάρχει επιβεβαιωμένη'));
     assert.equal(await foreign.$('.nyra-message'), null); assert.equal(await foreign.evaluate(() => window.__nyraTones), 0);
     const denied = await user('SYNTHETIC-DENIED', 31, 'Sites', { permissions: ['sites.view', 'shift_reports.view'] });
-    await denied.click('.nyra-launcher'); assert.equal(await denied.$('.nyra-message'), null); await tick(denied); assert.equal(count('SYNTHETIC-DENIED', '/shift-reports/video/live'), 0);
+    await denied.click('.nyra-launcher'); assert.equal(await denied.$('.nyra-message'), null); await tick(denied); assert.equal(count('SYNTHETIC-DENIED', '/shift-reports/video/inbox'), 0);
     const preview = await user('SYNTHETIC-PREVIEW', 41, 'Sites', { access_mode: 'read_only' });
-    await preview.click('.nyra-launcher'); await tick(preview); assert.equal(count('SYNTHETIC-PREVIEW', '/shift-reports/video/live'), 0); assert.equal(await preview.$('.nyra-message'), null);
+    await preview.click('.nyra-launcher'); await tick(preview); assert.equal(count('SYNTHETIC-PREVIEW', '/shift-reports/video/inbox'), 0); assert.equal(await preview.$('.nyra-message'), null);
     const foreignReportStatuses = await foreign.evaluate(async () => Promise.all(['/shift-reports/7','/shift-reports/7/video'].map(async path => (await fetch('http://synthetic-api.invalid' + path, { headers: { Authorization: 'Bearer SYNTHETIC-FOREIGN' } })).status)));
     assert.deepEqual(foreignReportStatuses, [404, 404]);
     const noReports = await user('SYNTHETIC-NO-REPORTS', 61, 'Sites', { permissions: ['sites.view'] });
     await tick(noReports); await closedOnly(noReports);
-    assert.equal(count('SYNTHETIC-NO-REPORTS', '/shift-reports/video/live'), 0);
+    assert.equal(count('SYNTHETIC-NO-REPORTS', '/shift-reports/video/inbox'), 0);
     assert.equal(count('SYNTHETIC-NO-REPORTS', '/shift-reports/unread-count'), 0);
     assert.equal(await noReports.evaluate(async () => (await fetch('http://synthetic-api.invalid/shift-reports/7', { headers: { Authorization: 'Bearer SYNTHETIC-NO-REPORTS' } })).status), 403);
     checks.push('foreign tenant, missing report/live permission and Preview receive no private notification or tone; foreign detail/playback metadata and unauthorized known-ID requests are rejected');
@@ -282,7 +303,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     releaseHeld(); releaseHeld = null; await inFlight; assert.equal(await a.$('.nyra-message'), null);
     checks.push('tenant/session boundary clears cards and media before delayed previous-company response completes');
     states.get('SYNTHETIC-B').permissions = ['sites.view', 'shift_reports.view']; await tick(b); await b.waitForFunction(() => !document.querySelector('.nyra-message')); assert.equal(await b.$('.nyra-view'), null);
-    const afterDenial = count('SYNTHETIC-B', '/shift-reports/video/live'); await tick(b); assert.equal(count('SYNTHETIC-B', '/shift-reports/video/live'), afterDenial);
+    const afterDenial = count('SYNTHETIC-B', '/shift-reports/video/inbox'); await tick(b); assert.equal(count('SYNTHETIC-B', '/shift-reports/video/inbox'), afterDenial);
     await a.emulateMediaType('print'); assert.equal(await a.$eval('.nyra-widget', e => getComputedStyle(e).display), 'none');
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     const result = { checks, refreshLatencyMs, users: contexts.length, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };

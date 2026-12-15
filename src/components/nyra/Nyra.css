@@ -38,3 +38,5 @@
   .nyra-messages { padding-inline: 12px; }
 }
 @media print { .nyra-widget { display: none !important; } }
+.nyra-test-sound { margin-left: auto; font-size: 11px; padding: 4px 8px; min-height: 44px; border: 1px solid #334956; border-radius: 8px; background: #12282a; color: #e8f4ef; }
+.nyra-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
