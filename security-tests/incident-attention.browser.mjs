@@ -75,7 +75,9 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  const fields=await page.$$('.incident-resolution-fields input,.incident-resolution-fields textarea');
  assert.equal(fields.length,notes.length);
  for(const [index,field] of fields.entries()){
-  await field.click({clickCount:3});await field.type(notes[index]);
+  await field.focus();
+  await page.keyboard.down('Control');await page.keyboard.press('A');await page.keyboard.up('Control');
+  await page.keyboard.press('Backspace');await field.type(notes[index]);
  }
  assert.deepEqual(await readDraft(),notes);
  resolutionMode='held-error';
