@@ -1839,8 +1839,24 @@
   cursor: pointer;
 }
 
-.resolve-button:hover {
+.resolve-button:hover:not(:disabled) {
   background: #16a34a;
+}
+
+.resolve-button:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.incident-resolution-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.incident-resolution-error {
+  color: #fca5a5;
 }
 
 .empty-incident-state {

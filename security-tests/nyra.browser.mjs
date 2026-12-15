@@ -25,7 +25,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
   const entry = `import React,{StrictMode} from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<StrictMode><App/></StrictMode>);`;
   const server = await createServer({ root, cacheDir, define: { 'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-api.invalid') }, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'synthetic-nyra', enforce: 'pre', resolveId(id) { if (id === '/__nyra.jsx') return id; if (id === 'livekit-client') return '\0nyra-livekit'; }, load(id) { if (id === '/__nyra.jsx') return entry; if (id === '\0nyra-livekit') return fakeSdk; }, configureServer(s) { s.middlewares.use('/__nyra', async (req, res, next) => { if (req.url !== '/' && req.url !== '') return next(); res.setHeader('Content-Type', 'text/html; charset=utf-8'); res.end(await s.transformIndexHtml('/__nyra', '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__nyra.jsx"></script>')); }); } }] });
   const states = new Map(), calls = [], errors = [], external = [], checks = [], contexts = [], deniedReportDetails = new Set(), viewed = new Map();
-  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false, ackFailure = false;
+  let browser, rows = [], telemetry = 'ok', releaseHeld = null, holdNext = false, reportFailure = false, ackFailure = false, releaseHintBurst;
   const report = (id, extra = {}) => ({ id, company_id: 1, company_name: 'ALD Synthetic Company', site_id: 1, site_name: site.name, guard_id: 7, guard_name: 'Synthetic Guard Alpha', session_id: 700, report_number: 'SR-SYNTHETIC-' + id, category: 'OBSERVATION', priority: 'IMPORTANT', status: 'ACKNOWLEDGED', message: 'Synthetic report ' + id, created_at: '2026-12-14T08:46:00Z', scheduled_shift_start: '2026-12-14T07:00:00', scheduled_shift_end: '2026-12-14T15:00:00', attachment_count: 0, attachments: [], events: [], ...extra });
   let reportRows = Array.from({ length: 16 }, (_, i) => report(100 + i));
   const openPages = [];
@@ -43,6 +43,14 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         let next = -1; const interval = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
         window.setInterval = (fn, ms, ...args) => { if (ms !== 5000 && (ms !== 4000 || realReports)) return interval(fn, ms, ...args); const id = next--; window.__nyraPolls.set(id, { ms, run: () => fn(...args) }); return id; };
         window.clearInterval = id => { if (id < 0) window.__nyraPolls.delete(id); else clear(id); };
+        const timeout = window.setTimeout.bind(window), clearTimeout = window.clearTimeout.bind(window);
+        window.setTimeout = (fn, ms, ...args) => {
+          if (fn.name !== 'pollInbox') return timeout(fn, ms, ...args);
+          const id = next--;
+          window.__nyraPolls.set(id, { ms, run: () => { window.__nyraPolls.delete(id); return fn(...args); } });
+          return id;
+        };
+        window.clearTimeout = id => { if (id < 0) window.__nyraPolls.delete(id); else clearTimeout(id); };
         window.__nyraTick = ms => Promise.all([...window.__nyraPolls.values()].filter(p => !ms || p.ms === ms).map(p => p.run()));
         const Audio = window.AudioContext;
         if (Audio) window.AudioContext = class extends Audio { createBufferSource() { const source = super.createBufferSource(), start = source.start.bind(source); source.start = (...a) => { window.__nyraTones++; start(...a); }; return source; } };
@@ -59,7 +67,14 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         let data = { status: 'ok' }, status = 200;
         if (!u) { status = 401; data = { status: 'error', code: 'AUTH_SESSION_INVALID' }; }
         else if (url.pathname === '/auth/context') data = { auth: { ...u } };
-        else if (url.pathname === '/shift-reports/video/hints') { status=204; }
+        else if (url.pathname === '/shift-reports/video/hints') {
+          if (bearer === 'SYNTHETIC-HINTS') {
+            await new Promise(resolve => { releaseHintBurst = resolve; });
+            return r.respond({ status: 200, headers, contentType: 'text/event-stream',
+              body: 'event: refresh\ndata: {}\n\n'.repeat(8) }).catch(() => {});
+          }
+          status=204;
+        }
         else if(url.pathname.endsWith('/viewed')){const c=rows.find(c=>c.id===uuid(1));if(c)viewed.set(c.id,new Date().toISOString());data={status:'ok'};}
         else if (url.pathname === '/shift-reports/video/inbox') {
           const captured = rows.filter(c => c.company_id === u.effective_company_id).map(c => ({ ...c,first_viewed_at:viewed.get(c.id)||null }));
@@ -178,6 +193,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     await a.click('.nyra-launcher'); await a.waitForSelector('.nyra-view');
     telemetry = 'failure'; await tick(a); await a.waitForSelector('.nyra-notice'); assert.equal(await a.$('.nyra-view'), null); assert.equal(await a.$$('.nyra-message').then(v => v.length), 1);
     assert.match(await a.$eval('.nyra-message h3', e => e.textContent), /άγνωστη/);
+    assert.equal(await a.$eval('.nyra-pending', e => e.textContent), '', 'stale cards do not present a confirmed pending count');
     telemetry = 'malformed'; await tick(a); assert.equal(await a.$('.nyra-view'), null);
     telemetry = 'ok'; await tick(a); await a.waitForSelector('.nyra-view'); assert.equal(await a.evaluate(() => window.__nyraTones), 1);
     checks.push('reconnection updates one card; 503/malformed telemetry removes live certainty and action, recovery does not repeat sound');
@@ -201,7 +217,11 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     await tick(b); await b.waitForSelector('.nyra-panel'); assert.equal(await b.evaluate(() => window.__nyraTones), 0);
     rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED' }), live(2)];
     await tick(a); await a.waitForFunction(() => [...document.querySelectorAll('.nyra-message h3')].some(e => e.textContent === 'Η μετάδοση έληξε'));
-    assert.match(await a.$eval('.nyra-message[data-capture-id="' + uuid(1) + '"]', e => e.textContent), /Αναφορά υπό σύνταξη/);
+    const endedCard = await a.$eval('.nyra-message[data-capture-id="' + uuid(1) + '"]', e => e.textContent);
+    assert.match(endedCard, /Αναφορά υπό σύνταξη/);
+    assert.doesNotMatch(endedCard, /Τερματίστηκε/);
+    assert.equal(await a.$eval('.nyra-pending', e => e.textContent), 'Εκκρεμείς ενημερώσεις (2)');
+    assert.equal(await a.$eval('.nyra-test-sound', e => e.textContent), 'Δοκιμή ήχου');
     assert.equal(await a.$('.nyra-open-report'), null);
     reportRows.unshift(report(7, { status: 'NEW' }));
     rows = [live(1, { recording_state: 'STOPPED', connection_state: 'DISCONNECTED', report_id: 7, storage_state: 'UPLOADING' }), live(2)];
@@ -270,16 +290,39 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     rows=[live(20,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(21,{recording_state:'STOPPED',connection_state:'DISCONNECTED',report_id:9009,report_status:'NEW'}),live(22,{recording_state:'STOPPED',connection_state:'DISCONNECTED'})];
     const ackUser=await user('SYNTHETIC-ACK',81,'Sites',{permissions:[...permissions,'shift_reports.read','shift_reports.acknowledge']});
     for(const page of [a,b,ackUser]){await tick(page);if(!await page.$('.nyra-panel'))await page.click('.nyra-launcher');await page.waitForSelector('[data-capture-id="'+uuid(20)+'"]');}
-    const clickAck=()=>ackUser.evaluate(id=>[...document.querySelector('[data-capture-id="'+id+'"] button').parentNode.querySelectorAll('button')].find(x=>x.textContent==='Acknowledge').click(),uuid(20));
-    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('δεν επιβεβαιώθηκε'));
+    const action = '[data-capture-id="'+uuid(20)+'"]';
+    for (const width of [320, 390, 1440]) {
+      await ackUser.setViewport({ width, height: 900 });
+      const geometry = await ackUser.$eval(action, card => {
+        const open = card.querySelector('.nyra-open-report'), ack = card.querySelector('.nyra-ack');
+        return {gap: ack.getBoundingClientRect().top - open.getBoundingClientRect().bottom,
+          different: getComputedStyle(open).backgroundColor !== getComputedStyle(ack).backgroundColor};
+      });
+      assert(geometry.gap >= 8 && geometry.different);
+    }
+    await ackUser.focus(action+' .nyra-open-report');
+    await ackUser.keyboard.press('Tab');
+    assert.equal(await ackUser.$eval(action+' .nyra-ack', b => b.matches(':focus-visible') && getComputedStyle(b).outlineStyle === 'solid'), true);
+    for (const selector of [action+' .nyra-open-report', action+' .nyra-ack', '.nyra-test-sound']) {
+      const idle = await ackUser.$eval(selector, b => getComputedStyle(b).backgroundColor);
+      await ackUser.hover(selector);
+      assert.notEqual(await ackUser.$eval(selector, b => getComputedStyle(b).backgroundColor), idle);
+      await ackUser.mouse.down();
+      assert.match(await ackUser.$eval(selector, b => getComputedStyle(b).boxShadow), /inset/);
+      await ackUser.mouse.move(10, 10);
+      await ackUser.mouse.up();
+    }
+    const clickAck=()=>ackUser.click(action+' .nyra-ack');
+    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('Η επιβεβαίωση παραλαβής απέτυχε'));
     for(const id of [20,21])assert.equal(await ackUser.$$('[data-capture-id="'+uuid(id)+'"]').then(x=>x.length),1,'failed ACK retains all linked cards');
     assert.equal(reportRows.find(x=>x.id===9009).status,'READ');ackFailure=false;await clickAck();await ackUser.waitForFunction(id=>!document.querySelector('[data-capture-id="'+id+'"]'),{},uuid(20));
     for(const page of [a,b,ackUser]){await tick(page);for(const id of [20,21])assert.equal(await page.$('[data-capture-id="'+uuid(id)+'"]'),null);assert.ok(await page.$('[data-capture-id="'+uuid(22)+'"]'));}
+    assert.equal(await ackUser.$eval('.nyra-pending', e => e.textContent), 'Εκκρεμείς ενημερώσεις (1)');
     assert.equal(reportRows.find(x=>x.id===9009).status,'ACKNOWLEDGED');assert.equal(count('SYNTHETIC-ACK','/shift-reports/9009/acknowledge'),2);assert.ok(count('SYNTHETIC-ACK','/shift-reports/9009/read')>=1);
     await ackUser.reload();await ackUser.waitForSelector('.nyra-launcher');await ackUser.click('.nyra-launcher');await ackUser.waitForSelector('[data-capture-id="'+uuid(22)+'"]');assert.equal(await ackUser.$('[data-capture-id="'+uuid(20)+'"]'),null);await snap(ackUser,'acknowledgement-sync-desktop-1440');
     checks.push('Actual NYRA ACK action: existing read/acknowledge endpoints, failed request retains both linked cards, success removes them for all authorized users, unrelated pending remains, refresh cannot resurrect acknowledged cards');
     const foreign = await user('SYNTHETIC-FOREIGN', 21, 'Sites', { company_id: 2, effective_company_id: 2 });
-    await foreign.click('.nyra-launcher'); await foreign.waitForFunction(() => document.querySelector('.nyra-empty')?.textContent.includes('Δεν υπάρχει επιβεβαιωμένη'));
+    await foreign.click('.nyra-launcher'); await foreign.waitForFunction(() => document.querySelector('.nyra-pending')?.textContent === 'Δεν υπάρχουν εκκρεμείς ενημερώσεις');
     assert.equal(await foreign.$('.nyra-message'), null); assert.equal(await foreign.evaluate(() => window.__nyraTones), 0);
     const denied = await user('SYNTHETIC-DENIED', 31, 'Sites', { permissions: ['sites.view', 'shift_reports.view'] });
     await denied.click('.nyra-launcher'); assert.equal(await denied.$('.nyra-message'), null); await tick(denied); assert.equal(count('SYNTHETIC-DENIED', '/shift-reports/video/inbox'), 0);
@@ -304,6 +347,24 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     checks.push('tenant/session boundary clears cards and media before delayed previous-company response completes');
     states.get('SYNTHETIC-B').permissions = ['sites.view', 'shift_reports.view']; await tick(b); await b.waitForFunction(() => !document.querySelector('.nyra-message')); assert.equal(await b.$('.nyra-view'), null);
     const afterDenial = count('SYNTHETIC-B', '/shift-reports/video/inbox'); await tick(b); assert.equal(count('SYNTHETIC-B', '/shift-reports/video/inbox'), afterDenial);
+    rows = [];
+    const hintsUser = await user('SYNTHETIC-HINTS', 91, 'Sites');
+    await hintsUser.click('.nyra-launcher');
+    await hintsUser.waitForFunction(() => document.querySelector('.nyra-pending')?.textContent === 'Δεν υπάρχουν εκκρεμείς ενημερώσεις');
+    const beforeHints = count('SYNTHETIC-HINTS', '/shift-reports/video/inbox');
+    assert.ok(releaseHintBurst, 'hint stream is registered');
+    rows = [live(30)];
+    releaseHintBurst();
+    await hintsUser.waitForFunction(() => document.querySelector('.nyra-pending')?.textContent === 'Εκκρεμείς ενημερώσεις (1)');
+    await new Promise(resolve => setTimeout(resolve, 450));
+    assert.equal(count('SYNTHETIC-HINTS', '/shift-reports/video/inbox') - beforeHints, 1, 'eight streamed invalidations coalesce into one authoritative read');
+    rows = [];
+    await tick(hintsUser, 5000);
+    await hintsUser.waitForFunction(() => document.querySelector('.nyra-pending')?.textContent === 'Δεν υπάρχουν εκκρεμείς ενημερώσεις');
+    const soundsBefore = await hintsUser.evaluate(() => window.__nyraTones);
+    await hintsUser.click('.nyra-test-sound');
+    await hintsUser.waitForFunction(before => window.__nyraTones > before, {}, soundsBefore);
+    checks.push('NYRA count is authoritative, controls have distinct responsive, focus and press states, sound test works, and eight SSE hints lead to one inbox request with polling fallback');
     await a.emulateMediaType('print'); assert.equal(await a.$eval('.nyra-widget', e => getComputedStyle(e).display), 'none');
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
     const result = { checks, refreshLatencyMs, users: contexts.length, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };
