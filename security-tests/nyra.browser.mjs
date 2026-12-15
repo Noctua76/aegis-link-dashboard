@@ -313,7 +313,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
       await ackUser.mouse.up();
     }
     const clickAck=()=>ackUser.click(action+' .nyra-ack');
-    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('δεν επιβεβαιώθηκε'));
+    ackFailure=true;await clickAck();await ackUser.waitForFunction(()=>document.querySelector('.nyra-notice[role="alert"]')?.textContent.includes('Η επιβεβαίωση παραλαβής απέτυχε'));
     for(const id of [20,21])assert.equal(await ackUser.$$('[data-capture-id="'+uuid(id)+'"]').then(x=>x.length),1,'failed ACK retains all linked cards');
     assert.equal(reportRows.find(x=>x.id===9009).status,'READ');ackFailure=false;await clickAck();await ackUser.waitForFunction(id=>!document.querySelector('[data-capture-id="'+id+'"]'),{},uuid(20));
     for(const page of [a,b,ackUser]){await tick(page);for(const id of [20,21])assert.equal(await page.$('[data-capture-id="'+uuid(id)+'"]'),null);assert.ok(await page.$('[data-capture-id="'+uuid(22)+'"]'));}
