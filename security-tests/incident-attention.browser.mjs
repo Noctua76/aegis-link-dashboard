@@ -101,6 +101,9 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  resolutionMode='lost-receipt';await submitResolution();await page.waitForSelector('.incident-resolution-error');
  await tick();await page.waitForFunction(()=>document.querySelector('.sidebar-item[role="button"]')?.getAttribute('aria-label').includes('0 open'));
  assert.deepEqual(await readDraft(),notes,'unconfirmed request retains the card and every field even when polling omits it');
+ await page.click('.live-incident-filters button:first-child');
+ await page.waitForSelector('.incident-detail-card .incident-resolution-error');
+ await page.click('.live-incident-filters button:nth-child(4)');
  await nav('Dashboard');await nav('Live Incidents');await page.waitForSelector('.incident-resolution-error');
  assert.deepEqual(await readDraft(),notes,'draft is restored after changing pages');
  rows=[{id:16,status:'in_progress'}];await tick();await waitCount(1);

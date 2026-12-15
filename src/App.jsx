@@ -1277,6 +1277,11 @@ useEffect(() => {
 }, [currentUser, authorizationReady]);
   const visibleIncidents = dashboardIncidents.filter(incident =>
     incidentResolutions[incident.incidentDbId]?.status !== "confirmed");
+  const monitoredIncidentIds = new Set(visibleIncidents.map(incident => String(incident.incidentDbId)));
+  // Keep investigations with an outstanding submission visible even when polling omits their cards.
+  for (const { incident } of Object.values(incidentResolutions)) {
+    if (incident && !monitoredIncidentIds.has(String(incident.incidentDbId))) visibleIncidents.push(incident);
+  }
   const filteredIncidents =
   incidentFilter === "All"
     ? visibleIncidents
@@ -1299,14 +1304,6 @@ useEffect(() => {
           incident.status?.toLowerCase() ===
           incidentFilter.toLowerCase().replace(" ", "_")
       );
-
-const investigations = incidentFilter === "In Progress" ? [
-  ...filteredIncidents,
-  // Keep the investigation visible when a later poll no longer includes its card.
-  ...Object.values(incidentResolutions).filter(entry => entry.incident &&
-    !filteredIncidents.some(incident => incident.incidentDbId === entry.incident.incidentDbId))
-    .map(entry => entry.incident),
-] : [];
 
 const hasActiveIncident = incidentAttention.counts?.active > 0;
 const hasInProgressIncident = incidentAttention.counts?.inProgress > 0;
@@ -2370,13 +2367,13 @@ const renderIncidentLocation = (incident) => {
         </div>
       ))
       : incidentFilter === "In Progress"
-? investigations.length === 0 ? (
+? filteredIncidents.length === 0 ? (
     <div className="empty-incident-state">
       <img src={aegisLogo} alt="Aegis Link" />
       <h2>No Alert In Progress</h2>
       <p>No incidents are currently under investigation.</p>
     </div>
-  ) : investigations.map(incident => {
+  ) : filteredIncidents.map(incident => {
     const id = incident.incidentDbId;
     const resolution = incidentResolutions[id];
     const form = resolution?.form || {};
@@ -2534,6 +2531,9 @@ const renderIncidentLocation = (incident) => {
             </span>
           </div>
 
+          {incidentResolutions[incident.incidentDbId]?.error && <p className="incident-resolution-error" role="alert">
+            {incidentResolutions[incident.incidentDbId].error}
+          </p>}
           <div className="incident-meta-grid">
             <p><strong>Site:</strong> {incident.site}</p>
             <p><strong>Guard:</strong> {incident.guard}</p>
