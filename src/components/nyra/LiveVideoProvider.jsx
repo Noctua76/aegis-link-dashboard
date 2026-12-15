@@ -7,7 +7,7 @@ import { canReceiveNyraLive, createNyraTracker, nyraScope, parseNyraFeed, nyraSe
 import { createNyraTone, nyraSoundKey, readNyraSound, saveNyraSound } from './nyraTone.js';
 import Nyra from './Nyra.jsx';
 
-const empty = scope => ({ scope, captures: [], cards: [], enabled: false, available: false, loading: true, error: '' });
+const empty = scope => ({ scope, captures: [], cards: [], enabled: false, available: false, complete: false, loading: true, error: '' });
 
 export default function LiveVideoProvider({ children, baseUrl, session, ready, onOpenReport }) {
   const identity = videoIdentity(session), scope = nyraScope(session, ready);
@@ -19,7 +19,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   }), [scope, soundKey]);
   const api = useMemo(() => apiFor(baseUrl, session, identity), [baseUrl, identity]);
   const [snapshot, setSnapshot] = useState(() => empty(scope)), [selected, setSelected] = useState(null);
-  const refresh = useRef(() => {});
+  const refresh = useRef(() => {}), refreshFromHint = useRef(() => {});
   const [notice, setNotice] = useState(null);
   const [, recheckStorage] = useState(0);
   const current = scope === nyraScope(readDashboardSession(), ready);
@@ -59,10 +59,30 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   useEffect(() => {
     if (!allowed || !current) return;
     let active = true, busy = false, denied = false, dirty = false, after = null, scan = new Map();
+    let hintTimer = null, pollTimer = null;
+    const schedulePoll = () => {
+      clearTimeout(pollTimer);
+      if (!active || denied) return;
+      pollTimer = setTimeout(function pollInbox() { return load(); }, 5000);
+    };
+    const scheduleHintRefresh = () => {
+      if (!active || denied || hintTimer !== null) return;
+      hintTimer = setTimeout(() => {
+        hintTimer = null;
+        void load(true);
+      }, 200);
+    };
     const abort = new AbortController();
     const isCurrent = () => active && scope === nyraScope(readDashboardSession(), ready);
-    const load = async () => {
-      if (denied) return; if (busy) { dirty = true; return; }
+    const load = async (changed = false) => {
+      if (!active || denied) return;
+      if (busy) {
+        if (changed) dirty = true;
+        return;
+      }
+      if (!changed && hintTimer !== null) return;
+      clearTimeout(hintTimer); clearTimeout(pollTimer);
+      hintTimer = null;
       if (!isCurrent()) {
         tracker.clear(); tone.pause(); setSelected(null); setNotice(null);
         if (active) setSnapshot({ ...empty(scope), loading: false, error: 'Η συνεδρία ή η εταιρεία άλλαξε.' });
@@ -81,7 +101,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
           for(const c of out.captures)scan.set(c.id,c);
           after=data.next||null;
           updates=tracker.observe(after?out.captures:[...scan.values()],out.enabled,{complete:!after});
-          setSnapshot({scope,...out,captures:updates.cards,cards:updates.cards,available:true,loading:false,error:''});
+          setSnapshot({scope,...out,captures:updates.cards,cards:updates.cards,available:true,complete:!after,loading:false,error:''});
           if(updates.newLive.length)setNotice({scope,id:updates.newLive.at(-1)});
           tone.setCalls(updates.cards.filter(c=>confirmedLive(c)&&!c.first_viewed_at).map(c=>c.id));
           if(!after){scan=new Map();break;}
@@ -89,20 +109,33 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
         if(!out.enabled){tone.pause();setSelected(null);setNotice(null);}
       } catch (error) {
         if (!isCurrent()) return;
+        after = null; scan = new Map();
         if ([401, 403].includes(error.status)) {
           denied = true; tracker.clear(); tone.pause(); setSelected(null); setNotice(null);
           setSnapshot({ ...empty(scope), denied: true, loading: false, error: 'Η πρόσβαση στη ζωντανή εικόνα δεν είναι διαθέσιμη.' });
         } else {
           tone.setCalls([]);
           setSnapshot(previous => ({ ...(previous.scope === scope ? previous : empty(scope)), scope,
-            available: false, loading: false, error: 'Η κατάσταση μετάδοσης δεν είναι επιβεβαιωμένη. Αναμένεται επανασύνδεση.' }));
+            available: false, complete: false, loading: false, error: 'Η κατάσταση μετάδοσης δεν είναι επιβεβαιωμένη. Αναμένεται επανασύνδεση.' }));
         }
-      } finally { clearTimeout(deadline); abort.signal.removeEventListener('abort', cancel); busy = false; if(dirty&&active){dirty=false;queueMicrotask(load);} }
+      } finally {
+        clearTimeout(deadline);
+        abort.signal.removeEventListener('abort', cancel);
+        busy = false;
+        if (dirty) {
+          dirty = false;
+          scheduleHintRefresh();
+        }
+        schedulePoll();
+      }
     };
-    refresh.current=load;
+    refresh.current = () => load(true);
+    refreshFromHint.current = scheduleHintRefresh;
     void load();
-    const timer = setInterval(load, 5000);
-    return () => { active = false; abort.abort(); clearInterval(timer); tracker.clear(); refresh.current=()=>{}; };
+    return () => {
+      active = false; abort.abort(); clearTimeout(pollTimer); clearTimeout(hintTimer); tracker.clear();
+      refresh.current = () => {}; refreshFromHint.current = () => {};
+    };
   }, [api, scope, allowed, current, companyId, ready, tracker, tone]);
 
   useEffect(()=>{
@@ -113,7 +146,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
         const response=await fetch(baseUrl+'/shift-reports/video/hints',{headers:getDashboardAuthHeaders(session),signal:abort.signal,cache:'no-store',redirect:'error'});
         if(!response.ok||!response.body)return;
         const reader=response.body.getReader(),decoder=new TextDecoder();let pending='';
-        while(!abort.signal.aborted){const {done,value}=await reader.read();if(done)break;pending+=decoder.decode(value,{stream:true});if(pending.length>8192)throw Error('NYRA_HINT_INVALID');let end;while((end=pending.indexOf('\n\n'))>=0){const event=pending.slice(0,end);pending=pending.slice(end+2);if(event.includes('event: refresh'))void refresh.current();}}
+        while(!abort.signal.aborted){const {done,value}=await reader.read();if(done)break;pending+=decoder.decode(value,{stream:true});if(pending.length>8192)throw Error('NYRA_HINT_INVALID');let end;while((end=pending.indexOf('\n\n'))>=0){const event=pending.slice(0,end);pending=pending.slice(end+2);if(event.includes('event: refresh'))refreshFromHint.current();}}
       }catch{/* five-second authenticated polling remains authoritative */}
       if(!abort.signal.aborted)retry=setTimeout(connect,5000);
     };
