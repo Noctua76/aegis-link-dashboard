@@ -18,13 +18,13 @@ test("user without alerts.view has no Alert Configuration capability", () => {
   assert.deepEqual(requested, ["alerts.view"]);
   assert.match(settingsSource, /if \(!canViewAlerts\) return null;/);
   assert.match(settingsSource, /if \(canViewAlerts\) \{\s*loadAlertConfiguration\(\);\s*loadTestAlertHistory\(1\);\s*loadRecipients\(\);/);
-  assert.match(settingsSource, /\{canViewAlerts && <div className="settings-card">\s*<h3>Alert Configuration<\/h3>/);
+  assert.match(settingsSource, /\{canViewAlerts && <div className="settings-workspace-stack">\s*<article className="settings-card">\s*<h3>Alert Configuration<\/h3>/);
 });
 
 test("user with alerts.view but without alerts.manage gets read-only Alert Configuration", () => {
   const capabilities = getAlertCapabilities((permission) => permission === "alerts.view");
   assert.deepEqual(capabilities, { canViewAlerts: true, canManageAlerts: false });
-  assert.match(settingsSource, /\{canManageAlerts && <>\s*<input\s*placeholder="Name"/);
+  assert.match(settingsSource, /\{canManageAlerts && <div className="settings-recipient-fields">\s*<label className="settings-field">\s*<span>Name<\/span>\s*<input placeholder="Name"/);
   assert.match(settingsSource, /\{canManageAlerts \? "Manage Recipients" : "View Recipients"\}/);
   assert.match(settingsSource, /\{canManageAlerts && item\.source !== "env"/);
   assert.match(settingsSource, /const handleTestAlert = async \(\) => \{\s*if \(!canManageAlerts\) return;/);

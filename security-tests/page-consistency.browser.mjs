@@ -8,7 +8,7 @@ import {createRequire} from 'node:module';
 import {createServer} from 'vite';
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_CONSISTENCY_SCREENSHOTS,baseline=process.env.AEGIS_CONSISTENCY_BASELINE==='1';
-const pages=['Dashboard','Companies','Live Incidents','Shift Reports','Event Logs','Admin Audit Logs','Guards','Sites','Patrols','System Status','Analytics','Settings'];
+const pages=['Dashboard','Companies','Live Incidents','Shift Reports','Event Logs','Admin Audit Logs','Guards','Sites','Patrols','System Status','Analytics',...(baseline?['Settings']:[])];
 const sizes=[[1280,800],[1366,768],[1440,900],[1920,1080],[2560,1440],[320,800],[360,800],[390,844],[430,932],[768,1024],[1024,1366]];
 const sites=Array.from({length:4},(_,i)=>({id:i+1,site_id:i+1,name:`Synthetic Site ${i+1}`,site_name:`Synthetic Site ${i+1}`,company_id:1,site_code:`SYN-${i+1}`,location:'Synthetic City',status:'active',guards_assigned:1,on_duty:i<18?1:0,active_guard:i<18?`Synthetic Guard ${i+1}`:'No active guard',status_class:'normal',status_label:i<18?'Covered':'No Guard',assigned_guards:1,total_incidents:i%3}));
 const guards=Array.from({length:20},(_,i)=>{const s=sites[i%sites.length];return ({id:i+1,guard_id:i<18?i+1:null,site_id:s.id,site_name:s.name,full_name:i<18?`Synthetic Guard ${i+1}`:null,username:`synthetic.${i+1}`,active:true,access_mode:'standard',check_in_time:i<18?'2026-12-09T19:00:00':null});});
@@ -48,6 +48,34 @@ test('page consistency: native scrolling, all headers, live metadata and authent
  await page.setViewport({width:1920,height:1080});await page.goto(origin+'/__shell');await page.waitForSelector('.guard-duty-card');
  const navigate=async name=>{await page.evaluate(label=>[...document.querySelectorAll('.sidebar-item')].find(e=>e.textContent.includes(label)).click(),name);await page.waitForFunction(label=>document.querySelector('.sidebar-item.active')?.textContent.includes(label),{},name);await page.waitForNetworkIdle({idleTime:60,timeout:10000}).catch(e=>{throw new Error('Navigation '+name+': '+e.message+'; recent requests '+JSON.stringify(calls.slice(-8)));});await page.evaluate(()=>scrollTo(0,0));};
  const capture=async name=>{if(!output)return;fs.mkdirSync(output,{recursive:true});await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:path.join(output,`${name}.png`)});};
+ if(!baseline)for(const [width,height] of sizes){
+  await page.setViewport({width,height});
+  await navigate('Settings');
+  if(width===390){
+   await page.click('[data-settings-category="guards"]');
+   await page.evaluate(()=>scrollTo(0,600));
+   await page.waitForFunction(()=>{
+    const nav=document.querySelector('.settings-workspace-navigation').getBoundingClientRect();
+    const sidebar=document.querySelector('aside').getBoundingClientRect();
+    return scrollY>0 && nav.top>=Math.max(0,sidebar.bottom-1) && nav.bottom<innerHeight;
+   });
+   await page.evaluate(()=>scrollTo(0,0));
+  }
+  const settings=await page.evaluate(()=>{
+   const root=document.querySelector('.settings-workspace'), heading=root.querySelector('h1'), footer=document.querySelector('.dashboard-footer');
+   const rect=root.getBoundingClientRect();
+   return {title:heading.textContent,titleAlignment:getComputedStyle(heading).textAlign,width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
+    layoutWidth:rect.width,footer:footer.textContent,footerPosition:getComputedStyle(footer).position,footerWidth:footer.getBoundingClientRect().width,footerScrollWidth:footer.scrollWidth};
+  });
+  assert.equal(settings.title,'Settings');
+  assert.equal(settings.titleAlignment,'left');
+  assert.ok(settings.scrollWidth<=width&&settings.layoutWidth<=width);
+  assert.match(settings.footer,/System Owner workspace/);
+  assert.equal(settings.footerPosition,'static');
+  assert.ok(settings.footerScrollWidth<=Math.ceil(settings.footerWidth));
+  measurements.push({page:'Settings',width,height,...settings});
+  if(output&&[390,1440,1920].includes(width))await capture(`settings-${width}`);
+ }
  for(const [width,height] of sizes){await page.setViewport({width,height});for(const name of pages){await navigate(name);
  const m=await page.evaluate(()=>{const main=document.querySelector('main'),h=main.querySelector('.aegis-page-header h1')||main.querySelector('h1'),head=h?.closest('header')||h,rect=main.getBoundingClientRect(),hr=head?.getBoundingClientRect(),range=document.createRange();range.selectNodeContents(h);const r=range.getBoundingClientRect();const footer=main.querySelector('.dashboard-footer');const fr=footer?.getBoundingClientRect();return {width:innerWidth,scrollWidth:document.documentElement.scrollWidth,title:h.textContent.trim(),centerDelta:(r.left+r.right-rect.left-rect.right)/2,titleAlignment:getComputedStyle(h).textAlign,headerBottom:hr?.bottom,headingBottom:main.querySelector('.aegis-page-heading')?.getBoundingClientRect().bottom,footer:footer?.textContent,footerPosition:footer&&getComputedStyle(footer).position,footerWidth:fr?.width,footerScrollWidth:footer?.scrollWidth,fontSize:getComputedStyle(h).fontSize,tools:[...main.querySelectorAll('.aegis-page-header-tools>*')].map(e=>{const b=e.getBoundingClientRect();return {top:b.top,right:b.right,left:b.left};})};});measurements.push({page:name,width,height,...m});
  assert.ok(m.scrollWidth<=width,JSON.stringify({name,width,m}));if(!baseline){if(name==='Dashboard'){assert.equal(m.titleAlignment,'left');assert.ok(parseFloat(m.fontSize)>=20&&parseFloat(m.fontSize)<=27);}else{assert.ok(Math.abs(m.centerDelta)<2,JSON.stringify({name,width,m}));assert.equal(m.fontSize,'32px');}assert.match(m.footer,/System Owner workspace/);assert.equal(m.footerPosition,'static');assert.ok(m.footerScrollWidth<=Math.ceil(m.footerWidth));for(const t of m.tools){assert.ok(t.left>=0&&t.right<=width);if(name!=='Dashboard')assert.ok(t.top>=m.headingBottom);}}

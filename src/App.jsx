@@ -2599,7 +2599,9 @@ const renderIncidentLocation = (incident) => {
           />
         )}
         {activeMenu === "Settings" && canRenderMenu("Settings") && (
-<Settings permissions={currentUser?.user?.permissions || null}/>
+          <Settings permissions={currentUser?.user?.permissions || null}
+            workspaceUser={!tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)
+              ? verifiedWorkspaceSession.current.user : null} />
 )}
 
 {activeMenu === "Analytics" && canRenderMenu("Analytics") && (
