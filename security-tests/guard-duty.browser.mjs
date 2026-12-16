@@ -64,9 +64,15 @@ test('full Dashboard: accurate scoped guard cards, fixed site positions, stale/u
  assert.deepEqual(await page.$$eval('.guard-shift-actual,.guard-duty-card-login strong',es=>es.map(e=>e.textContent)),[new Date(sample[0].check_in_time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}),new Date(sample[2].check_in_time).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'})]);
  rows=sample.map(g=>({...g,full_name:null,check_in_time:null}));await tick();await waitCount('On Duty · 0');assert.equal(await page.$$('.guard-duty-card--on').then(es=>es.length),0);
  rows=[sample[0],sample[1]];await tick();await waitCount('On Duty · 1');checks.push('multiple → zero → one; fixed Site placeholders retained; real login time');
- mode='error';await tick();await waitCount('On Duty · 1');assert.match(await page.$eval('.guard-duty-notice',e=>e.textContent),/last confirmed/);await snap('after-stale-320');
- mode='malformed';await tick();await waitCount('On Duty · 1');mode='ok';await tick();await waitCount('On Duty · 1');checks.push('503 and malformed data preserve annotated last confirmed snapshot; recovery');
- rows=[null,{}, {site_id:4,site_name:'Empty post',full_name:'   '},sample[0]];await tick();await waitCount('On Duty · 1');assert.equal(await page.$$('.guard-duty-card--on').then(es=>es.length),1);checks.push('empty rows and whitespace never increment count');
+ const waitForStale=()=>page.waitForFunction(()=>document.querySelector('.guard-duty-notice')?.textContent.includes('last confirmed'));
+ const waitForRecovery=()=>page.waitForSelector('.guard-duty-notice',{hidden:true});
+ // Both responses preserve the same On Duty count. Wait for the changed state,
+ // rather than accepting the unchanged count before the refresh finishes.
+ mode='error';await tick();await waitForStale();await waitCount('On Duty · 1');assert.match(await page.$eval('.guard-duty-notice',e=>e.textContent),/last confirmed/);await snap('after-stale-320');
+ mode='ok';await tick();await waitForRecovery();await waitCount('On Duty · 1');
+ mode='malformed';await tick();await waitForStale();await waitCount('On Duty · 1');
+ mode='ok';await tick();await waitForRecovery();await waitCount('On Duty · 1');checks.push('503 and malformed data preserve annotated last confirmed snapshot; recovery');
+ rows=[null,{}, {site_id:4,site_name:'Empty post',full_name:'   '},sample[0]];await tick();await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card-site span')].some(e=>e.textContent==='Empty post'));await waitCount('On Duty · 1');assert.equal(await page.$$('.guard-duty-card--on').then(es=>es.length),1);checks.push('empty rows and whitespace never increment count');
  rows=[];await tick();await waitCount('On Duty · 0');assert.equal(await page.$$('.guard-duty-card').then(es=>es.length),1);checks.push('confirmed empty response retains one neutral fallback card');
  rows=[{...sample[0],full_name:'ΣυνθετικόΜεγάλοΌνομαΧωρίςΚενά'.repeat(6),site_name:'ΣυνθετικήΤοποθεσία'.repeat(15),check_in_time:'invalid'}];await tick();await waitCount('On Duty · 1');assert.equal(await page.$eval('.guard-shift-actual,.guard-duty-card-login strong',e=>e.textContent),'Unknown');
  for(const width of [320,360,390,430,768,1440]){await page.setViewport({width,height:1000});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);if([320,1440].includes(width))await snap('after-long-'+width)}
