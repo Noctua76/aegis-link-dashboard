@@ -79,12 +79,14 @@ function HistoryContent({kind,data,onOpen}) {
 }
 const historyFields = {site_id:'',guard_id:'',state:'',from:'',to:''};
 
-export default function GuardOperationsDialog({api,dialog,canManage,canExport,onClose,onHistory,onOpen,onReceipt,onPending,onPatrols}) {
+export default function GuardOperationsDialog({api,dialog,canManage,canExport,onClose,onHistory,onOpen,onReceipt,onReviewConfirmed,onPatrols}) {
   const [data,setData] = useState(null), [loading,setLoading] = useState(true), [problem,setProblem] = useState('');
   const [draft,setDraft] = useState(''), [busy,setBusy] = useState(false), [filters,setFilters] = useState(historyFields);
   const [applied,setApplied] = useState(historyFields);
   const inFlight = useRef(false), retry = useRef(null), controllers = useRef(new Set()), urls = useRef(new Set());
   const closeButton = useRef(null), previewWindow = useRef(null);
+  const confirmedReview = useRef(null), notifyReviewConfirmed = useRef(onReviewConfirmed);
+  notifyReviewConfirmed.current = onReviewConfirmed;
   const {type,kind,item,revision} = dialog;
   const isReview = type==='review', isHistory = type==='history';
   const base = isReview?reviewRoute(item):isHistory?`${workspacePath}/history/${kind}`:assignmentRoute(item);
@@ -100,6 +102,11 @@ export default function GuardOperationsDialog({api,dialog,canManage,canExport,on
     try {
       const result = await workspaceRequest(api,next===null?path:appendQuery(path,{offset:next}),controller.signal);
       if (controller.signal.aborted) return;
+      if (isReview && !revision && result.receipt?.id && result.receipt.revision===result.review?.revision &&
+          confirmedReview.current!==result.receipt.id) {
+        confirmedReview.current=result.receipt.id;
+        notifyReviewConfirmed.current();
+      }
       setData(previous=>{
         if(next===null || !previous) return result;
         if(result.review?.revision!==previous.review?.revision) return result;
@@ -114,7 +121,7 @@ export default function GuardOperationsDialog({api,dialog,canManage,canExport,on
         setProblem(errorText(error));
       }
     } finally {pending.delete(controller);if(!controller.signal.aborted)setLoading(false);}
-  },[api,path,isReview,isHistory]);
+  },[api,path,isReview,isHistory,revision]);
   useEffect(()=>{
     const active = controllers.current, activeUrls = urls.current;
     closeButton.current?.focus();
@@ -139,7 +146,6 @@ export default function GuardOperationsDialog({api,dialog,canManage,canExport,on
     inFlight.current = true;
     setBusy(true);
     setProblem('');
-    if(action==='completed')onPending(data.review);
     try {
       const result = await workspaceRequest(api,base,controller.signal,retry.current);
       if (controller.signal.aborted) return;

@@ -7,8 +7,8 @@
 .guard-ops-duty { --guard-category: #64ad92; }
 .guard-ops-attention { --guard-category: #b18441; }
 .guard-ops-critical { --guard-category: #a35668; }
-.guard-ops-reviews { --guard-category: #9276b8; }
-.guard-ops-assignments { --guard-category: #6196bd; }
+.guard-ops-reviews { --guard-category: #6196bd; }
+.guard-ops-assignments { --guard-category: #9276b8; }
 .guard-ops-tab {
   padding: .95rem .95rem;
   border: 1px solid #394047;

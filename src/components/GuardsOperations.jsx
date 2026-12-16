@@ -41,9 +41,9 @@ function CauseCard({row, kind, onHistory, onIncident, canViewIncidents}) {
   </CategoryCard>;
 }
 
-export default function GuardsOperations({duty,operations,apiBase,token,allowed,canManage,canExport,canViewIncidents,onIncident,onPatrols}) {
+export default function GuardsOperations({duty,operations,apiBase,token,allowed,canManage,canExport,canViewIncidents,onIncident,onPatrols,reviewPageLoading,onReviewPage}) {
   const [selected,setSelected] = useState('duty'),[dialog,setDialog] = useState(null),[history,setHistory] = useState(null);
-  const [pages,setPages] = useState({}),[confirmed,setConfirmed] = useState({}),[pending,setPending] = useState(null);
+  const [assignmentPage,setAssignmentPage] = useState(null);
   const [queueError,setQueueError] = useState(''),[loading,setLoading] = useState(false),[notice,setNotice] = useState('');
   const request = useRef(null), tabButtons = useRef({});
   const api=useMemo(()=>({base:apiBase,token}),[apiBase,token]);
@@ -60,25 +60,23 @@ export default function GuardsOperations({duty,operations,apiBase,token,allowed,
   const operationalById = new Map(operations.rows.filter(row=>row.operational).map(row=>[String(row.operational.guard_id),row.operational]));
   const queues = duty.operational?.workspace;
   const reviews = queues?.reviews;
-  const hiddenReviews = (reviews?.items||[]).filter(row=>confirmed[reviewKey(row)]).length;
-  const retained = pending&&!reviews?.items?.some(row=>String(row.session_id)===String(pending.session_id))&&!confirmed[reviewKey(pending)]?pending:null;
   const counts = {
     duty:duty.hasSnapshot?onDuty.length:null,
     attention:operations.hasConfirmation||operations.attention>0?operations.attention:null,
     critical:operations.hasConfirmation||operations.critical>0?operations.critical:null,
-    reviews:Number.isInteger(reviews?.count)?reviews.count-hiddenReviews+(retained?1:0):null,
+    reviews:Number.isInteger(reviews?.count)?reviews.count:null,
     assignments:Number.isInteger(queues?.assignments?.count)?queues.assignments.count:null,
   };
   if(!operations.verified) {
-    for(const category of ['attention','critical','reviews','assignments'])if(counts[category]===0)counts[category]=null;
+    for(const category of ['attention','critical','assignments'])if(counts[category]===0)counts[category]=null;
+    if(counts.reviews===0 && (duty.status!=='ready' || !duty.reviewWorkspaceConfirmed))counts.reviews=null;
   }
-  const queue = queues?.[selected];
-  const queueSignature = queue ? JSON.stringify([queue.count,queue.items]) : '';
-  const loaded = pages[selected]?.signature === queueSignature ? pages[selected] : null;
-  const keyOf = selected==='reviews'?reviewKey:assignmentKey;
-  const entries = [...new Map([...(queue?.items||[]),...(loaded?.items||[]),...(selected==='reviews'&&retained?[retained]:[])].map(item=>[keyOf(item),item])).values()]
-    .filter(row=>selected!=='reviews'||!confirmed[reviewKey(row)]);
-  const next=loaded?loaded.next:queue?.next;
+  const assignments = queues?.assignments;
+  const assignmentSignature = assignments ? JSON.stringify([assignments.count,assignments.items]) : '';
+  const loaded = assignmentPage?.signature === assignmentSignature ? assignmentPage : null;
+  const assignmentEntries = [...new Map([...(assignments?.items||[]),...(loaded?.items||[])]
+    .map(item=>[assignmentKey(item),item])).values()];
+  const nextAssignment = loaded ? loaded.next : assignments?.next;
   const showHistory = (scope=null) => setHistory({scope});
   const open = target => {
     setHistory(null);
@@ -97,23 +95,23 @@ export default function GuardsOperations({duty,operations,apiBase,token,allowed,
     if(Object.hasOwn(keys,event.key)){event.preventDefault();changeTab(tabs[keys[event.key]][0],true);}
   };
   const loadMore = async () => {
-    if (request.current||!allowed||next==null) return;
+    if (request.current||!allowed||nextAssignment==null) return;
     const controller=new AbortController();
     request.current=controller;
     setLoading(true);
     setQueueError('');
     try {
-      const result=await workspaceRequest(api,`${workspacePath}/queue/${selected}?offset=${next}`,controller.signal);
-      if(!controller.signal.aborted)setPages(before=>({...before,[selected]:{signature:queueSignature,next:result.next,items:[...(loaded?.items||[]),...result.items]}}));
+      const result=await workspaceRequest(api,`${workspacePath}/queue/assignments?offset=${nextAssignment}`,controller.signal);
+      if(!controller.signal.aborted)setAssignmentPage({signature:assignmentSignature,next:result.next,items:[...(loaded?.items||[]),...result.items]});
     } catch {
       if(!controller.signal.aborted)setQueueError('Unable to load additional records. Retry when the server is available.');
     } finally {
       if (request.current===controller) {request.current=null;setLoading(false);}
     }
   };
-  const finish = (row,receipt) => {
-    setConfirmed(before=>({...before,[reviewKey(row)]:receipt.id}));
-    setPending(null);
+  const refreshReviews = () => onReviewPage(reviews?.offset ?? 0);
+  const finish = (_row,receipt) => {
+    refreshReviews();
     setDialog(null);
     setNotice(`Review completed by ${receipt.actor_name}.`);
   };
@@ -148,8 +146,8 @@ export default function GuardsOperations({duty,operations,apiBase,token,allowed,
         ? <GuardDutyPanel key={selected} label={`${selected} cards`} scrollLabel={`Scroll ${selected} cards`}>{severityGuards.map(row=>
             <CauseCard key={row.operational.guard_id} row={row} kind={selected} canViewIncidents={canViewIncidents} onIncident={onIncident} onHistory={showHistory}/>)}</GuardDutyPanel>
         : <p>{counts[selected]===0?emptyText[selected]:'Current assessment unavailable.'}</p>)}
-      {selected==='reviews'&&(entries.length
-        ? <GuardDutyPanel key={selected} label="Shift Review cards" scrollLabel="Scroll Shift Review cards">{entries.map(row=>
+      {selected==='reviews'&&(reviews?.items?.length
+        ? <GuardDutyPanel key={selected} label="Shift Review cards" scrollLabel="Scroll Shift Review cards">{reviews.items.map(row=>
           <CategoryCard key={reviewKey(row)} title={row.guard_name} subtitle={row.site_name} kind="reviews">
             <p>{row.shift_start.slice(0,10)} · {row.shift_start.slice(11,16)}–{row.shift_end.slice(11,16)}</p>
             <dl><dt>Missed patrols</dt><dd>{row.patrol_count}</dd></dl>
@@ -160,8 +158,8 @@ export default function GuardsOperations({duty,operations,apiBase,token,allowed,
             </div>
           </CategoryCard>)}</GuardDutyPanel>
         : <p>{counts.reviews===0?emptyText.reviews:'Shift review queue unavailable.'}</p>)}
-      {selected==='assignments'&&(entries.length
-        ? <GuardDutyPanel key={selected} label="Assignment Issues cards" scrollLabel="Scroll Assignment Issues cards">{entries.map(row=>
+      {selected==='assignments'&&(assignmentEntries.length
+        ? <GuardDutyPanel key={selected} label="Assignment Issues cards" scrollLabel="Scroll Assignment Issues cards">{assignmentEntries.map(row=>
           <CategoryCard key={assignmentKey(row)} title={row.site_name} subtitle={row.day} kind="assignments">
             <p>Multiple eligible guard sessions</p><dl><dt>Affected patrols</dt><dd>{row.patrol_count}</dd></dl>
             <div className="guard-history-actions">
@@ -171,12 +169,17 @@ export default function GuardsOperations({duty,operations,apiBase,token,allowed,
           </CategoryCard>)}</GuardDutyPanel>
         : <p>{counts.assignments===0?emptyText.assignments:'Assignment assessment unavailable.'}</p>)}
       {queueError&&<p role="alert">{queueError}</p>}
-      {next!=null&&<button className="guard-operational-button" disabled={loading} onClick={loadMore}>Load more</button>}
+      {selected==='assignments'&&nextAssignment!=null&&<button className="guard-operational-button" disabled={loading} onClick={loadMore}>Load more</button>}
+      {selected==='reviews'&&(reviews?.previous!=null||reviews?.next!=null)&&<nav className="guard-history-actions" aria-label="Shift Review pages">
+        {reviews.previous!=null&&<button className="guard-operational-button" disabled={reviewPageLoading} onClick={()=>onReviewPage(reviews.previous)}>Previous page</button>}
+        {reviews.next!=null&&<button className="guard-operational-button" disabled={reviewPageLoading} onClick={()=>onReviewPage(reviews.next)}>Next page</button>}
+        {reviewPageLoading&&<span role="status">Refreshing shift reviews…</span>}
+      </nav>}
     </div>
     {allowed&&dialog&&<div hidden={!!history}>
       <GuardOperationsDialog key={JSON.stringify([dialog.type,dialog.kind,dialog.item?.session_id,dialog.item?.site_id,dialog.item?.day,dialog.revision,dialog.viewHistory])} dialog={dialog}
         api={api} canManage={canManage} canExport={canExport} onClose={()=>setDialog(null)} onHistory={showHistory}
-        onOpen={open} onReceipt={finish} onPending={setPending} onPatrols={onPatrols}/>
+        onOpen={open} onReceipt={finish} onReviewConfirmed={refreshReviews} onPatrols={onPatrols}/>
     </div>}
     {allowed&&history&&<GuardOperationalHistory key={JSON.stringify(history.scope)} apiBase={apiBase} token={token}
       scope={history.scope} canManage={canManage} canExport={canExport} onClose={()=>setHistory(null)}
