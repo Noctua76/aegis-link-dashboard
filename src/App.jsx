@@ -1,5 +1,4 @@
 import {currentSites,excludeArchivedOperational} from './utils/siteLifecycle';
-import GuardDutyPanel from './components/GuardDutyPanel';
 import PageHeader from './components/PageHeader';
 import DashboardFooter from './components/DashboardFooter';
 import {hasVerifiedWorkspaceContext} from './utils/workspaceIdentity';
@@ -18,10 +17,8 @@ import { createIncidentReportHtml } from "./utils/incidentReportHtml.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import SiteCard from "./components/SiteCard";
-import GuardStatus from "./components/GuardStatus";
-import GuardOperationalHistory from "./components/GuardOperationalHistory";
+import GuardsOperations from "./components/GuardsOperations";
 import { operationalView, normalizeOperationalSnapshot, retainOperationalSnapshot } from "./utils/guardOperational";
-import { countGuardsOnDuty } from "./utils/guardDuty";
 import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
 import Sites from "./pages/Sites";
@@ -812,17 +809,14 @@ const incidentAttention = pollingCapabilities.incidents && incidentAttentionStat
 const incidentAttentionClass = incidentAttentionTone(incidentAttention);
 
 const [guardDutyState, setGuardDutyState] = useState(null);
-const guardDutyIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id ?? currentUser?.user?.company_id, currentUser?.user?.tenant_context_company_id, authorizationReady, pollingCapabilities.guards, currentUser?.user?.permissions]);
+const guardDutyIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id ?? currentUser?.user?.company_id, currentUser?.user?.tenant_context_company_id, authorizationReady, pollingCapabilities.guards, currentUser?.user?.permissions, currentUser?.user?.access_mode, currentUser?.user?.tenant_context_can_mutate, currentUser?.user?.authorization_version]);
 const guardDutyIdentityRef = useRef(guardDutyIdentity);
 guardDutyIdentityRef.current = guardDutyIdentity;
 const guardDutyView = pollingCapabilities.guards && guardDutyState?.identity === guardDutyIdentity
   ? guardDutyState : { guards: [], hasSnapshot: false, status: pollingCapabilities.guards ? "loading" : "unavailable" };
 const liveActiveGuards = guardDutyView.guards;
-const guardDutyCount = countGuardsOnDuty(liveActiveGuards);
 const guardOperations = operationalView(liveActiveGuards, guardDutyView.operational, guardDutyView.status);
-const [guardHistory, setGuardHistory] = useState(null);
 const canManageGuardOperations = hasPermission('guards.manage') && !isReadOnlyAccess && !isTenantReadOnly;
-useEffect(() => { setGuardHistory(null); }, [guardDutyIdentity]);
   const shiftReportScope = nyraScope(currentUser, authorizationReady);
   const [unreadShiftReportState, setUnreadShiftReportState] = useState(null);
   const unreadShiftReports = unreadShiftReportState?.scope === shiftReportScope ? unreadShiftReportState.value : 0;
@@ -830,6 +824,12 @@ useEffect(() => { setGuardHistory(null); }, [guardDutyIdentity]);
   const [shiftReportRequest, setShiftReportRequest] = useState(null);
   const reportRequestHandled = useCallback(request => setShiftReportRequest(current => current === request ? null : current), []);
   const [incidentFilter, setIncidentFilter] = useState("All");
+  const [focusedIncident, setFocusedIncident] = useState(null);
+  const [patrolInvestigation, setPatrolInvestigation] = useState(null);
+  useEffect(()=>{
+    if(activeMenu!=='Live Incidents')setFocusedIncident(null);
+    if(activeMenu!=='Patrols')setPatrolInvestigation(null);
+  },[activeMenu]);
   const [resolutionState, setResolutionState] = useState(null);
   const resolutionScope = shiftReportScope;
   const incidentResolutions = resolutionState?.scope === resolutionScope ? resolutionState.entries : {};
@@ -853,6 +853,26 @@ const menuItems = authorizationReady
   : [];
 const canRenderMenu = (menu) =>
   authorizationReady && canAccessDashboardMenu(currentUser?.user, menu);
+
+const openOperationalIncident = async id => {
+  if (!canRenderMenu('Live Incidents') || !pollingCapabilities.guards) return;
+  setFocusedIncident({id,identity:guardDutyIdentity,status:'loading'});
+  setIncidentFilter('Active');
+  setActiveMenu('Live Incidents');
+  try {
+    const response=await fetch(`${API_BASE_URL}/guards/operational/workspace/incidents/${encodeURIComponent(id)}`,{
+      headers:{Authorization:`Bearer ${getDashboardSessionToken(currentUser)}`},
+      signal:AbortSignal.timeout(10000),
+    });
+    const data=await response.json();
+    if(guardDutyIdentityRef.current!==guardDutyIdentity)return;
+    if(!response.ok||data.status!=='ok'||String(data.incident?.incidentDbId)!==String(id))throw new Error('INCIDENT_UNAVAILABLE');
+    setFocusedIncident(previous=>previous?.identity===guardDutyIdentity&&previous?.id===id?{...previous,status:'ready',incident:data.incident}:previous);
+    setIncidentFilter(previous=>previous==='Active'&&data.incident.status==='in_progress'?'In Progress':previous);
+  } catch {
+    setFocusedIncident(previous=>previous?.identity===guardDutyIdentity&&previous?.id===id?{...previous,status:'unavailable'}:previous);
+  }
+};
 
 useEffect(() => {
   if (!authorizationReady || !currentUser || menuItems.length === 0) return;
@@ -1282,8 +1302,13 @@ useEffect(() => {
   for (const { incident } of Object.values(incidentResolutions)) {
     if (incident && !monitoredIncidentIds.has(String(incident.incidentDbId))) visibleIncidents.push(incident);
   }
-  const filteredIncidents =
-  incidentFilter === "All"
+  const incidentFocus = focusedIncident?.identity===guardDutyIdentity&&activeMenu==='Live Incidents'?focusedIncident:null;
+  const focusedLiveIncident = incidentFocus?.incident && incidentResolutions[incidentFocus.id]?.status!=='confirmed'
+    ? visibleIncidents.find(value=>String(value.incidentDbId)===String(incidentFocus.id)) || incidentFocus.incident
+    : null;
+  const filteredIncidents = incidentFocus
+  ? focusedLiveIncident?[focusedLiveIncident]:[]
+  :  incidentFilter === "All"
     ? visibleIncidents
     : incidentFilter === "Normal"
     ? visibleIncidents.sort((a, b) => {
@@ -2090,27 +2115,14 @@ const renderIncidentLocation = (incident) => {
           </div>
         </section>
 
-        {guardHistory?.identity === guardDutyIdentity && pollingCapabilities.guards && <GuardOperationalHistory key={guardDutyIdentity} apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} initialGuard={guardHistory.guardId} canManage={canManageGuardOperations} canExport={hasPermission('exports.view') && !isReadOnlyAccess && !isTenantReadOnly} onClose={()=>setGuardHistory(null)}/>}
-        <section className="guard-duty-section" aria-labelledby="guard-duty-title" aria-busy={guardDutyView.status === "loading"}>
-          <div className="guard-duty-heading">
-            <h2 id="guard-duty-title">Guards On Duty</h2>
-            <div className="guard-operational-counts"><span className={`guard-duty-count${guardDutyView.status !== "ready" ? " guard-duty-count--unconfirmed" : guardDutyCount === 0 ? " guard-duty-count--zero" : ""}`}>
-              {guardDutyView.hasSnapshot ? `${guardDutyCount} On Duty${guardDutyView.status === "stale" ? " · Last confirmed" : ""}` : guardDutyView.status === "loading" ? "Loading…" : "Unavailable"}
-            </span>
-            <span className="guard-duty-count guard-operational-count--attention">{guardOperations.hasConfirmation || guardOperations.attention > 0 ? `${guardOperations.attention} Attention${!guardOperations.verified ? guardOperations.hasConfirmation ? ' · Last confirmed' : ' · Unverified' : ''}` : 'Attention · Unknown'}</span>
-            <span className="guard-duty-count guard-operational-count--critical">{guardOperations.hasConfirmation || guardOperations.critical > 0 ? `${guardOperations.critical} Critical${!guardOperations.verified ? guardOperations.hasConfirmation ? ' · Last confirmed' : ' · Unverified' : ''}` : 'Critical · Unknown'}</span>
-            <button className="guard-operational-button" disabled={!pollingCapabilities.guards} onClick={()=>setGuardHistory({identity:guardDutyIdentity,guardId:null})}>View History</button></div>
-          </div>
-          {guardDutyView.hasSnapshot && Number(guardDutyView.operational?.coverage?.ambiguous_patrols ?? guardDutyView.operational?.ambiguous_patrols) > 0 && <p className="guard-duty-notice guard-coverage-notice" role="status">Limited operational coverage · {guardDutyView.operational?.coverage?.ambiguous_patrols ?? guardDutyView.operational?.ambiguous_patrols} patrol occurrences have ambiguous guard ownership. No guard is assigned responsibility.{!guardOperations.verified ? ' Coverage verification is stale or unavailable.' : ''}</p>}
-          {guardDutyView.hasSnapshot && !guardOperations.verified && <p className="guard-duty-notice" role="status">Operational assessment is {guardDutyView.status === 'ready' ? guardDutyView.operational?.status || 'unavailable' : 'stale'}. Duty is shown separately; last confirmed causes are retained where available. Normal operation is not confirmed.</p>}
-          {guardDutyView.status !== "ready" && <p className="guard-duty-notice" role="status">
-            {guardDutyView.status === "loading" ? "Loading guard duty information…" : guardDutyView.status === "stale" ? "Unable to refresh. Showing last confirmed duty information." : "Guard duty information is unavailable. Please wait for the next update."}
-          </p>}
-          {guardDutyView.hasSnapshot && <GuardDutyPanel key={guardDutyIdentity}>
-            {guardOperations.rows.length > 0 ? guardOperations.rows.map((row,index) => <GuardStatus key={index} {...row} onHistory={guardId=>setGuardHistory({identity:guardDutyIdentity,guardId})}/>) : <GuardStatus guard={null} verified={guardOperations.verified}/>}
-
-          </GuardDutyPanel>}
-        </section>
+        <GuardsOperations key={guardDutyIdentity} duty={guardDutyView} operations={guardOperations}
+          apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} allowed={pollingCapabilities.guards}
+          canManage={canManageGuardOperations} canExport={hasPermission('exports.view') && !isReadOnlyAccess && !isTenantReadOnly}
+          canViewIncidents={canRenderMenu('Live Incidents')} onIncident={openOperationalIncident}
+          onPatrols={canRenderMenu('Patrols') ? item => {
+            setPatrolInvestigation({identity:guardDutyIdentity,siteId:item.site_id,day:item.day});
+            setActiveMenu('Patrols');
+          } : undefined}/>
 
         <section
           style={{
@@ -2286,7 +2298,7 @@ const renderIncidentLocation = (incident) => {
   filter === "Active" && hasActiveIncident ? "active-alert-button" : filter === "In Progress" && hasInProgressIncident ? "progress-alert-button" : ""
 }`}
     aria-pressed={incidentFilter === filter}
-    onClick={() => setIncidentFilter(filter)}
+    onClick={() => {setFocusedIncident(null);setIncidentFilter(filter);}}
   >
     {filter}
     {(filter === "Active" || filter === "In Progress") && <IncidentAttentionBadge attention={incidentAttention} count={filter === "Active" ? incidentAttention.counts?.active : incidentAttention.counts?.inProgress} />}
@@ -2294,6 +2306,10 @@ const renderIncidentLocation = (incident) => {
 ))}
     </section>
 
+    {incidentFocus && <div className="guard-history-actions">
+      <p role="status">{incidentFocus.status==='loading'?'Loading incident…':incidentFocus.status==='unavailable'?'The incident is no longer available as a live incident.':`Incident #${incidentFocus.id}`}</p>
+      <button className="guard-operational-button" onClick={()=>setFocusedIncident(null)}>Show all incidents</button>
+    </div>}
     {incidentFilter === "Resolved" && (
   <section className="resolved-filters">
     <input
@@ -2678,7 +2694,7 @@ const renderIncidentLocation = (incident) => {
 }
         {activeMenu === "Event Logs" && canRenderMenu("Event Logs") && <EventLogs permissions={currentUser.user.permissions} />}
         {activeMenu === "Sites" && canRenderMenu("Sites") && <Sites permissions={currentUser.user.permissions} />}
-        {activeMenu === "Patrols" && canRenderMenu("Patrols") && <Patrols permissions={currentUser.user.permissions} key={reportIdentity} />}
+        {activeMenu === "Patrols" && canRenderMenu("Patrols") && <Patrols permissions={currentUser.user.permissions} key={reportIdentity} initialMissedScope={patrolInvestigation?.identity===guardDutyIdentity?patrolInvestigation:null} />}
         {activeMenu === "Shift Reports" && canRenderMenu("Shift Reports") && (
           <ShiftReports
             onUnreadCountChange={setUnreadShiftReports}

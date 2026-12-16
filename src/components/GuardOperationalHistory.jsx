@@ -3,8 +3,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import SettingsOverlay from './SettingsOverlay';
 import { operationalDate, operationalDuration } from '../utils/guardOperational';
 
-export default function GuardOperationalHistory({ apiBase, token, initialGuard, canManage, canExport = false, onClose }) {
-  const [filters,setFilters]=useState({guard:'',site:'',from:'',to:'',severity:'',state:'',guard_id:initialGuard||''});
+export default function GuardOperationalHistory({ apiBase, token, initialGuard, scope, onWorkspaceHistory, canManage, canExport = false, onClose }) {
+  const [filters,setFilters]=useState({guard:'',site:'',from:'',to:'',severity:'',state:'',guard_id:initialGuard||'',...scope});
   const [query,setQuery]=useState(filters),[page,setPage]=useState({items:[],next_cursor:null}),[status,setStatus]=useState('loading'),[error,setError]=useState('');
   const [note,setNote]=useState({id:null,text:'',request_id:null}),[busy,setBusy]=useState(false);
   const [technical,setTechnical]=useState(false),[exportBusy,setExportBusy]=useState(false);
@@ -74,12 +74,17 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
     <div className="guard-history-panel" aria-busy={status==='loading'||busy||exportBusy}>
       <div className="guard-history-heading"><h2>Guard Operational History</h2><button className="guard-operational-button" onClick={onClose} disabled={busy||exportBusy}>Close</button></div>
       <p>UTC records shown in your local time. Acknowledgement records awareness; it does not resolve a cause.</p>
+      {onWorkspaceHistory && !scope && <label>Category <select aria-label="History category" value={filters.severity} onChange={event=>{
+        const choice=event.target.value;
+        if(choice==='reviews'||choice==='assignments')onWorkspaceHistory(choice);
+        else {const next={...filters,severity:choice};setFilters(next);setQuery(next);}
+      }}><option value="">All operational records</option><option value="normal">On Duty</option><option value="attention">Attention</option><option value="critical">Critical</option><option value="reviews">Shift Review</option><option value="assignments">Assignment Issues</option></select></label>}
       <form className="guard-history-filters" onSubmit={e=>{e.preventDefault();setNote({id:null,text:'',request_id:null});setQuery({...filters});}}>
-        <label>Guard<input value={filters.guard} maxLength={120} onChange={e=>setFilters({...filters,guard:e.target.value,guard_id:''})}/></label>
-        <label>Site<input value={filters.site} maxLength={120} onChange={e=>setFilters({...filters,site:e.target.value})}/></label>
+        <label>Guard<input disabled={!!scope?.guard_id} value={filters.guard} maxLength={120} onChange={e=>setFilters({...filters,guard:e.target.value,guard_id:''})}/></label>
+        <label>Site<input disabled={!!scope?.site_id} value={filters.site} maxLength={120} onChange={e=>setFilters({...filters,site:e.target.value})}/></label>
         <label>From<input type="datetime-local" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})}/></label>
         <label>To<input type="datetime-local" value={filters.to} min={filters.from||undefined} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
-        <label>Severity<select value={filters.severity} onChange={e=>setFilters({...filters,severity:e.target.value})}><option value="">All</option><option value="normal">Normal</option><option value="attention">Attention</option><option value="critical">Critical</option></select></label>
+        <label>Severity<select disabled={!!scope?.severity} value={filters.severity} onChange={e=>setFilters({...filters,severity:e.target.value})}><option value="">All</option><option value="normal">Normal</option><option value="attention">Attention</option><option value="critical">Critical</option></select></label>
         <label>Status<select value={filters.state} onChange={e=>setFilters({...filters,state:e.target.value})}><option value="">All</option><option value="active">Active</option><option value="completed">Completed</option></select></label>
         <button className="guard-operational-button" disabled={busy||status==='loading'}>Apply Filters</button>
       </form>
@@ -89,7 +94,7 @@ export default function GuardOperationalHistory({ apiBase, token, initialGuard, 
         <p>Applied filters · Max 50 records / 2,000 actions / 2 MiB. Narrow filters for larger results; no truncation. Print from the PDF viewer.</p>
       </div>}
       {exportBusy&&<p role="status">Preparing secure PDF report…</p>}
-      {initialGuard&&filters.guard_id&&<p>Guard #{initialGuard} · <button className="guard-operational-button" onClick={()=>{const all={...filters,guard_id:''};setFilters(all);setQuery(all);}}>All guards, including off duty</button></p>}
+      {initialGuard&&filters.guard_id&&!scope&&<p>Guard #{initialGuard} · <button className="guard-operational-button" onClick={()=>{const all={...filters,guard_id:''};setFilters(all);setQuery(all);}}>All guards, including off duty</button></p>}
       {status==='loading'&&<p role="status">Loading operational history…</p>}
       {error&&<p className="guard-history-error" role="alert">{error}</p>}
       {status==='unavailable'&&<button className="guard-operational-button" onClick={()=>load()}>Retry</button>}

@@ -328,6 +328,37 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     await denied.click('.nyra-launcher'); assert.equal(await denied.$('.nyra-message'), null); await tick(denied); assert.equal(count('SYNTHETIC-DENIED', '/shift-reports/video/inbox'), 0);
     const preview = await user('SYNTHETIC-PREVIEW', 41, 'Sites', { access_mode: 'read_only' });
     await preview.click('.nyra-launcher'); await tick(preview); assert.equal(count('SYNTHETIC-PREVIEW', '/shift-reports/video/inbox'), 0); assert.equal(await preview.$('.nyra-message'), null);
+    if (!baseline) {
+      const openVerifiedNYRA = async target => {
+        await target.waitForFunction(()=>document.querySelector('.dashboard-footer-workspace')?.textContent.includes('ALD Synthetic Company'));
+        if(!await target.$('.nyra-panel'))await target.click('.nyra-launcher');
+        await target.waitForSelector('.nyra-panel');
+      };
+      const restricted = async (target, name) => {
+        await openVerifiedNYRA(target);
+        await target.waitForFunction(()=>document.querySelector('.nyra-empty strong')?.textContent==='Περιορισμένη πρόσβαση');
+        assert.equal(await target.$('.nyra-test-sound'),null);
+        assert.equal(await target.$('.nyra-icon-button[aria-pressed]'),null);
+        assert.doesNotMatch(await target.$eval('.nyra-panel',element=>element.textContent),/άδεια αναπαραγωγής/);
+        await snap(target,name);
+      };
+      await restricted(preview,'nyra-preview');
+      const ownerToken='SYNTHETIC-OWNER';
+      const owner=await user(ownerToken,71,'Sites',{is_system_owner:true,tenant_context_active:true,
+        tenant_context_company_id:1,tenant_context_company_name:'ALD Synthetic Company',tenant_context_can_mutate:false});
+      await restricted(owner,'nyra-owner-read-only');
+      assert.equal(count(ownerToken,'/shift-reports/video/inbox'),0);
+      states.get(ownerToken).tenant_context_can_mutate=true;
+      await owner.reload();await openVerifiedNYRA(owner);
+      await owner.waitForSelector('.nyra-test-sound');
+      assert.ok(await owner.$('.nyra-icon-button[aria-pressed]'));
+      assert.equal(await owner.$('.nyra-empty strong'),null);
+      await snap(owner,'nyra-owner-administrative-access');
+      states.get(ownerToken).tenant_context_can_mutate=false;
+      await owner.reload();await openVerifiedNYRA(owner);
+      await restricted(owner,'nyra-owner-after-expiry');
+      await owner.close();
+    }
     const foreignReportStatuses = await foreign.evaluate(async () => Promise.all(['/shift-reports/7','/shift-reports/7/video'].map(async path => (await fetch('http://synthetic-api.invalid' + path, { headers: { Authorization: 'Bearer SYNTHETIC-FOREIGN' } })).status)));
     assert.deepEqual(foreignReportStatuses, [404, 404]);
     const noReports = await user('SYNTHETIC-NO-REPORTS', 61, 'Sites', { permissions: ['sites.view'] });
