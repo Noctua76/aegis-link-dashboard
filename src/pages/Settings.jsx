@@ -1,5 +1,5 @@
 import {currentSites} from '../utils/siteLifecycle';
-import PageHeader from '../components/PageHeader';
+import SettingsWorkspace from '../components/SettingsWorkspace';
 import { useEffect, useState, useRef } from "react";
 import { useOperationalConfig } from "../hooks/useOperationalConfig";
 import OperationalSettings from "../components/OperationalSettings";
@@ -17,6 +17,13 @@ import {
   readDashboardSession,
 } from "../utils/dashboardAuth";
 import { getTenantOperationHistory } from "../utils/systemStatus";
+
+const SITE_FILTERS = [
+  ["current", "All Current"],
+  ["active", "Active"],
+  ["inactive", "Inactive"],
+  ["archived", "Archived"],
+];
 
 const toDateInputValue = (date) => {
   const localDate = new Date(
@@ -64,7 +71,7 @@ const guardPasswordStatusLabel = (status) => ({
   temporary_expired: "Temporary password expired",
 }[status] || "Password status unknown");
 
-function SettingsContent({ permissions = null }) {
+function SettingsContent({ permissions = null, workspaceUser }) {
   const storedCurrentUser = readDashboardSession();
 
 const isSystemOwner =
@@ -77,6 +84,7 @@ const hasPermission = (permission) =>
     permission
   );
 const canManageRoles = isSystemOwner && hasPermission("roles.manage");
+const canViewRoles = hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active;
 const { canViewAlerts, canManageAlerts } = getAlertCapabilities(hasPermission);
   const getAuthHeaders = () => getDashboardAuthHeaders();
   const getSessionToken = () => getDashboardSessionToken(readDashboardSession());
@@ -87,12 +95,27 @@ const { canViewAlerts, canManageAlerts } = getAlertCapabilities(hasPermission);
   const [recipients, setRecipients] = useState([]);
   const [showRecipientsModal, setShowRecipientsModal] = useState(false);
   const [sites, setSites] = useState([]);
+  const [siteReadStatus, setSiteReadStatus] = useState("loading");
+  const [siteFilter, setSiteFilter] = useState("current");
+  const [siteSearch, setSiteSearch] = useState("");
   const operationalSites = currentSites(sites);
 const [restoringSiteId, setRestoringSiteId] = useState(null);
 const archivedSitesDialogRef = useRef(null);
 const archivedSites = sites.filter(
   (site) => site.status === "archived"
 );
+const siteCounts = {
+  current: operationalSites.length,
+  active: operationalSites.filter(site => site.status === "active").length,
+  inactive: operationalSites.filter(site => site.status === "inactive").length,
+  archived: archivedSites.length,
+};
+const siteQuery = siteSearch.trim().toLocaleLowerCase();
+const visibleSites = (siteFilter === "archived" ? archivedSites : operationalSites)
+  .filter(site => siteFilter === "current" || site.status === siteFilter)
+  .filter(site => [site.name, site.site_code, site.location].some(value =>
+    String(value ?? "").toLocaleLowerCase().includes(siteQuery)
+  ));
 const [guards, setGuards] = useState([]);
 const [guardSearch, setGuardSearch] = useState("");
 const [userSearch, setUserSearch] = useState("");
@@ -423,13 +446,19 @@ const loadSites = async () => {
     const data = await response.json();
 
     if (!response.ok) {
+      if (response.status === 401 || response.status === 403) setSites([]);
       throw new Error(
         data.message || "Unable to load sites"
       );
     }
 
-    setSites(data.sites || []);
+    if (data.status !== "ok" || !Array.isArray(data.sites) || data.sites.some(site => !site || typeof site !== "object" || site.id == null)) {
+      throw new Error("Invalid sites response");
+    }
+    setSites(data.sites);
+    setSiteReadStatus("ready");
   } catch (err) {
+    setSiteReadStatus("unavailable");
     console.error("Sites load error", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
   }
 };
@@ -2557,11 +2586,123 @@ const cancelManualPatrol = async (item) => {
   }
 };
 
+  const renderArchivedSites = records => (
+  <div className="archived-sites-list">
+    {records.length === 0 && (
+      <p className="archived-sites-empty">
+        {siteReadStatus === "ready" ? "No archived sites match this view." : siteReadStatus === "loading" ? "Loading sites…" : "Sites unavailable."}
+      </p>
+    )}
+
+    {records.map((site) => (
+      <div key={site.id} className="archived-site-row">
+        <div className="archived-site-info">
+
+          <div className="archived-site-title">
+            {site.site_code} | {site.name}
+          </div>
+
+          <div className="archived-site-location">
+            {site.location}
+          </div>
+
+          <span className="archived-site-status">
+            Archived
+          </span>
+
+        </div>
+
+        {hasPermission("sites.manage") && (
+          <button
+            type="button"
+            className="archived-restore-button"
+            disabled={restoringSiteId !== null}
+            onClick={async () => {
+              const confirmed = window.confirm(
+                `Restore ${site.site_code} | ${site.name}? The site will remain inactive until you activate it.`
+              );
+
+              if (!confirmed) return;
+
+              setRestoringSiteId(site.id);
+
+              try {
+                const sessionToken = getSessionToken();
+
+                if (!sessionToken) {
+                  throw new Error("Authentication required");
+                }
+
+                const response = await fetch(
+                  `${API_BASE_URL}/settings/sites/${site.id}/restore`,
+                  {
+                    method: "PUT",
+                    headers: {
+                      Authorization: `Bearer ${sessionToken}`,
+                    },
+                  }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                  throw new Error(
+                    data.message || "Unable to restore site"
+                  );
+                }
+
+                if (
+                  data.status !== "ok" ||
+                  data.site?.id !== site.id ||
+                  data.site.status !== "inactive"
+                ) {
+                  throw new Error(
+                    "Restore status could not be confirmed. Refresh before trying again."
+                  );
+                }
+
+                setSites((current) =>
+                  current.map((item) =>
+                    item.id === site.id
+                      ? { ...item, ...data.site }
+                      : item
+                  )
+                );
+
+                setExpandedSiteId(null);
+                await loadSites();
+
+                alert(
+                  "Site restored successfully as Inactive. Review its configuration before activation."
+                );
+              } catch (err) {
+                console.error("Site restore failed", {
+                  code: "RESTORE_FAILED",
+                });
+
+                alert(
+                  err.message || "Unable to restore site."
+                );
+              } finally {
+                setRestoringSiteId(null);
+              }
+            }}
+          >
+            {restoringSiteId === site.id
+              ? "Restoring..."
+              : "Restore Site"}
+          </button>
+        )}
+      </div>
+    ))}
+  </div>
+);
+
   return (
     <>
-      <PageHeader title="Settings" subtitle="Operational configuration and system controls" />
-
-      {isSystemOwner && (
+      <SettingsWorkspace workspaceUser={workspaceUser} panels={{
+        owner: isSystemOwner && <>
+          {isSystemOwner && (
   <section className="temporary-access-panel">
     <div className="temporary-access-heading">
       <div>
@@ -3000,8 +3141,7 @@ const cancelManualPatrol = async (item) => {
 
   </section>
 )}
-
-{isSystemOwner && (
+          {isSystemOwner && (
   <section className="patrol-corrections-panel">
     <div className="temporary-access-heading">
       <div>
@@ -3163,10 +3303,13 @@ const cancelManualPatrol = async (item) => {
     )}
   </section>
 )}
+        </>,
+        alerts: <>
+          {canViewAlerts && <div className="settings-workspace-stack">
+            <article className="settings-card">
+              <h3>Alert Configuration</h3>
 
-      <section className="settings-grid settings-refined">
-        {canViewAlerts && <div className="settings-card">
-  <h3>Alert Configuration</h3>
+  <div className="settings-workspace-recipient-counts">
 
   <div className="settings-item">
     <span>SMS Recipients</span>
@@ -3188,6 +3331,8 @@ const cancelManualPatrol = async (item) => {
     </strong>
   </div>
 
+  </div>
+
   <div className="settings-item">
     <span>Escalation Order</span>
     <strong>{alertConfig?.escalation?.order ?? "-"}</strong>
@@ -3207,59 +3352,42 @@ const cancelManualPatrol = async (item) => {
     <span>Last Test</span>
     <strong>{formatGreekDateTime(alertConfig?.last_test?.tested_at)}</strong>
   </div>
+            </article>
+            <article className="settings-card">
+              <div className="settings-section-heading">
+                <h3>Recipients</h3>
+                <button type="button" className="secondary-button" onClick={() => setShowRecipientsModal(true)}>
+                  {canManageAlerts ? "Manage Recipients" : "View Recipients"}
+                </button>
+              </div>
 
-  <hr />
-
-<h4>Recipients</h4>
-
-{canManageAlerts && <>
-<input
-placeholder="Name"
-value={newRecipient.full_name}
-onChange={(e)=>
-setNewRecipient({
-...newRecipient,
-full_name:e.target.value
-})
-}
-/>
-
-<input
-placeholder="+3069..."
-value={newRecipient.phone}
-onChange={(e)=>
-setNewRecipient({
-...newRecipient,
-phone:e.target.value
-})
-}
-/>
-
-<button onClick={addRecipient}>
-Add Recipient
-</button>
-</>}
-
-<button
-className="secondary-button"
-onClick={()=>
-setShowRecipientsModal(true)
-}
->
-{canManageAlerts ? "Manage Recipients" : "View Recipients"}
-</button>
-
-  {canManageAlerts && <>
-  <button
-  onClick={handleTestAlert}
-  disabled={isTestingAlert}
->
-  {testAlertPhase === "sending"
-    ? "Sending..."
-    : testAlertPhase === "verifying"
-      ? "Verifying delivery..."
-      : "Send Test Alert"}
-</button>
+              {canManageAlerts && <div className="settings-recipient-fields">
+                <label className="settings-field">
+                  <span>Name</span>
+                  <input placeholder="Name" value={newRecipient.full_name}
+                    onChange={event => setNewRecipient({ ...newRecipient, full_name: event.target.value })} />
+                </label>
+                <label className="settings-field">
+                  <span>Phone</span>
+                  <input type="tel" placeholder="+3069..." value={newRecipient.phone}
+                    onChange={event => setNewRecipient({ ...newRecipient, phone: event.target.value })} />
+                </label>
+                <button type="button" className="settings-workspace-primary" onClick={addRecipient}>
+                  Add Recipient
+                </button>
+              </div>}
+            </article>
+            {canManageAlerts && <article className="settings-card">
+              <div className="settings-section-heading">
+                <h3>Test Alert</h3>
+                <button type="button" className="settings-workspace-primary" onClick={handleTestAlert} disabled={isTestingAlert}>
+                  {testAlertPhase === "sending"
+                    ? "Sending..."
+                    : testAlertPhase === "verifying"
+                      ? "Verifying delivery..."
+                      : "Send Test Alert"}
+                </button>
+              </div>
 
   {testAlertError && (
     <div className="alert-test-result alert-test-result--failed" role="alert">
@@ -3334,13 +3462,14 @@ setShowRecipientsModal(true)
       </div>
 
       <small>Tested: {formatGreekDateTime(testAlertResult.tested_at)}</small>
+      <p className="settings-muted-text">Completed describes the test workflow. Per-recipient rows show the available provider evidence.</p>
     </div>
   )}
-  </>}
-
-  <div className="alert-test-history-launcher">
+  </article>}
+            <article className="settings-card">
+              <div className="alert-test-history-launcher">
     <div>
-      <h4>Test Alert History</h4>
+      <h3>Test Alert History</h3>
       <small>{testAlertHistoryPagination.total} recorded tests</small>
     </div>
     <button
@@ -3498,62 +3627,32 @@ setShowRecipientsModal(true)
       </div>
     </SettingsOverlay>
   )}
-</div>}
-
-<div className="settings-card">
-  <h3>Sites Management</h3>
-  {hasPermission("sites.manage") && <>
-
-  <input
-    placeholder="Site name"
-    value={newSite.name}
-    onChange={(e) =>
-      setNewSite({
-        ...newSite,
-        name: e.target.value,
-      })
-    }
-  />
-
-  <input
-    placeholder="Location"
-    value={newSite.location}
-    onChange={(e) =>
-      setNewSite({
-        ...newSite,
-        location: e.target.value,
-      })
-    }
-  />
-
-  <label className="settings-field">
-  <span>Required Shifts</span>
-
-  <select
-    value={newSite.required_shifts}
-    onChange={(e) =>
-      setNewSite({
-        ...newSite,
-        required_shifts: Number(e.target.value),
-      })
-    }
-  >
-    <option value="">Select shifts</option>
-    <option value={1}>1 Shift</option>
-    <option value={2}>2 Shifts</option>
-    <option value={3}>3 Shifts</option>
-    <option value={4}>4 Shifts</option>
-    <option value={5}>5 Shifts</option>
-  </select>
-</label>
-
-  <button onClick={addSite}>Add Site</button>
-  </>}
-
-  <hr />
-
-  <div className="settings-sites-list settings-scroll-list" tabIndex={0} role="region" aria-label="Sites list">
-  {sites.filter((site) => site.status !== "archived").map((site) => (
+            </article>
+          </div>}
+          <OperationalSettings configState={operationalConfigState} section="notifications" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+        </>,
+        sites: (hasPermission("sites.view") || hasPermission("sites.manage")) && <>
+          {hasPermission("sites.view") && <article className="settings-card">
+            <div className="settings-section-heading"><h3>Sites</h3>
+              {siteReadStatus === "ready" && <span role="status">{visibleSites.length} {visibleSites.length === 1 ? "site" : "sites"}</span>}
+            </div>
+            <div className="settings-workspace-filters" role="group" aria-label="Site lifecycle filters">
+              {SITE_FILTERS.map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={siteFilter === key} onClick={() => setSiteFilter(key)}>
+                  {label}{siteReadStatus === "ready" ? ` · ${siteCounts[key]}` : ""}
+                </button>
+              ))}
+            </div>
+            <div className="settings-list-toolbar">
+              <input type="search" aria-label="Search sites" placeholder="Search site name, code or location"
+                value={siteSearch} onChange={event => setSiteSearch(event.target.value)} />
+            </div>
+            {siteReadStatus !== "ready" && <p className="settings-muted-text" role="status">
+              {siteReadStatus === "loading" ? "Loading sites…" : "Sites unavailable."}
+              {siteReadStatus === "unavailable" && sites.length > 0 && " Showing previously loaded sites."}
+            </p>}
+            <div className="settings-sites-list" role="region" aria-label="Sites list">
+  {siteFilter === "archived" ? renderArchivedSites(visibleSites) : visibleSites.map((site) => (
   <div
     key={site.id}
     className="settings-item"
@@ -3564,20 +3663,18 @@ setShowRecipientsModal(true)
       gap: "10px",
     }}
   >
-    <div
-      style={{
-        cursor: "pointer",
-        display: "flex",
-        justifyContent: "space-between",
-        alignItems: "center",
-      }}
+    <button
+      type="button"
+      className="settings-site-toggle"
+      aria-expanded={expandedSiteId === site.id}
+      aria-controls={expandedSiteId === site.id ? `settings-site-actions-${site.id}` : undefined}
       onClick={() =>
         setExpandedSiteId(
           expandedSiteId === site.id ? null : site.id
         )
       }
     >
-      <div>
+      <span>
         <strong>
           {site.site_code} | {site.name}
         </strong>
@@ -3609,15 +3706,15 @@ setShowRecipientsModal(true)
             ? "shift"
             : "shifts"}
         </small>
-      </div>
+      </span>
 
-      <strong>
+      <strong aria-hidden="true">
         {expandedSiteId === site.id ? "▲" : "▼"}
       </strong>
-    </div>
+    </button>
 
     {expandedSiteId === site.id && (
-      <div
+      <div id={`settings-site-actions-${site.id}`}
         style={{
           display: "flex",
           gap: "6px",
@@ -3771,9 +3868,12 @@ setShowRecipientsModal(true)
     )}
   </div>
 ))}
-
+{siteFilter !== "archived" && siteReadStatus === "ready" && visibleSites.length === 0 && (
+  <p className="settings-workspace-empty">No sites match these filters.</p>
+)}
 </div>
-<button
+            {siteFilter === "archived" && <p className="settings-muted-text">Restored sites remain inactive until explicitly activated.</p>}
+            <button
   type="button"
   className="archived-sites-trigger"
   aria-haspopup="dialog"
@@ -3782,15 +3882,14 @@ setShowRecipientsModal(true)
   <span>Archived Sites</span>
 
   <span className="archived-sites-count">
-    {archivedSites.length}
+    {siteReadStatus === "ready" ? archivedSites.length : "—"}
   </span>
 
   <span className="archived-sites-chevron" aria-hidden="true">
     ›
   </span>
 </button>
-
-<dialog
+            <dialog
   ref={archivedSitesDialogRef}
   className="archived-sites-dialog"
   aria-labelledby="archived-sites-title"
@@ -3801,7 +3900,7 @@ setShowRecipientsModal(true)
       <h3 id="archived-sites-title">Archived Sites</h3>
 
       <p id="archived-sites-description">
-        {archivedSites.length} archived sites · Preserved operational history
+        {siteReadStatus === "ready" ? `${archivedSites.length} archived sites · ` : ""}Preserved operational history
       </p>
     </div>
 
@@ -3815,125 +3914,72 @@ setShowRecipientsModal(true)
     </button>
   </div>
 
-  <div className="archived-sites-list">
-    {archivedSites.length === 0 && (
-      <p className="archived-sites-empty">
-        No archived sites.
-      </p>
-    )}
-
-    {archivedSites.map((site) => (
-      <div key={site.id} className="archived-site-row">
-        <div className="archived-site-info">
-
-          <div className="archived-site-title">
-            {site.site_code} | {site.name}
-          </div>
-
-          <div className="archived-site-location">
-            {site.location}
-          </div>
-
-          <span className="archived-site-status">
-            Archived
-          </span>
-
-        </div>
-
-        {hasPermission("sites.manage") && (
-          <button
-            type="button"
-            className="archived-restore-button"
-            disabled={restoringSiteId !== null}
-            onClick={async () => {
-              const confirmed = window.confirm(
-                `Restore ${site.site_code} | ${site.name}? The site will remain inactive until you activate it.`
-              );
-
-              if (!confirmed) return;
-
-              setRestoringSiteId(site.id);
-
-              try {
-                const sessionToken = getSessionToken();
-
-                if (!sessionToken) {
-                  throw new Error("Authentication required");
-                }
-
-                const response = await fetch(
-                  `${API_BASE_URL}/settings/sites/${site.id}/restore`,
-                  {
-                    method: "PUT",
-                    headers: {
-                      Authorization: `Bearer ${sessionToken}`,
-                    },
-                  }
-                );
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                  throw new Error(
-                    data.message || "Unable to restore site"
-                  );
-                }
-
-                if (
-                  data.status !== "ok" ||
-                  data.site?.id !== site.id ||
-                  data.site.status !== "inactive"
-                ) {
-                  throw new Error(
-                    "Restore status could not be confirmed. Refresh before trying again."
-                  );
-                }
-
-                setSites((current) =>
-                  current.map((item) =>
-                    item.id === site.id
-                      ? { ...item, ...data.site }
-                      : item
-                  )
-                );
-
-                setExpandedSiteId(null);
-                await loadSites();
-
-                alert(
-                  "Site restored successfully as Inactive. Review its configuration before activation."
-                );
-              } catch (err) {
-                console.error("Site restore failed", {
-                  code: "RESTORE_FAILED",
-                });
-
-                alert(
-                  err.message || "Unable to restore site."
-                );
-              } finally {
-                setRestoringSiteId(null);
-              }
-            }}
-          >
-            {restoringSiteId === site.id
-              ? "Restoring..."
-              : "Restore Site"}
-          </button>
-        )}
-      </div>
-    ))}
-  </div>
+  {renderArchivedSites(archivedSites)}
 
   <div className="archived-dialog-footer">
     Restored sites remain inactive until explicitly activated.
   </div>
 </dialog>
-</div>
+          </article>}
+          {hasPermission("sites.manage") && <article className="settings-card settings-add-site">
+  <h3>Add Site</h3>
 
-<div className="settings-card">
-  <h3>Guards Management</h3>
-  {hasPermission("guards.manage") && <button type="button" className="secondary-button" onClick={() => setShowNewGuardModal(true)}>+ New Guard</button>}
+  <label className="settings-field">
+    <span>Site name</span>
+  <input
+    placeholder="Site name"
+    value={newSite.name}
+    onChange={(e) =>
+      setNewSite({
+        ...newSite,
+        name: e.target.value,
+      })
+    }
+  />
+  </label>
+
+  <label className="settings-field">
+    <span>Location</span>
+  <input
+    placeholder="Location"
+    value={newSite.location}
+    onChange={(e) =>
+      setNewSite({
+        ...newSite,
+        location: e.target.value,
+      })
+    }
+  />
+  </label>
+
+  <label className="settings-field">
+  <span>Required Shifts</span>
+
+  <select
+    value={newSite.required_shifts}
+    onChange={(e) =>
+      setNewSite({
+        ...newSite,
+        required_shifts: Number(e.target.value),
+      })
+    }
+  >
+    <option value="">Select shifts</option>
+    <option value={1}>1 Shift</option>
+    <option value={2}>2 Shifts</option>
+    <option value={3}>3 Shifts</option>
+    <option value={4}>4 Shifts</option>
+    <option value={5}>5 Shifts</option>
+  </select>
+</label>
+
+  <button type="button" className="settings-workspace-primary" onClick={addSite}>Add Site</button>
+  </article>}
+        </>,
+        guards: <>
+          {(hasPermission("guards.view") || hasPermission("guards.manage")) && <div className="settings-card">
+  <div className="settings-section-heading"><h3>Guards Management</h3>
+  {hasPermission("guards.manage") && <button type="button" className="secondary-button" onClick={() => setShowNewGuardModal(true)}>+ New Guard</button>}</div>
   <div className="settings-list-toolbar">
     <label htmlFor="settings-guard-search">Guards <span>{guards.length} total</span></label>
     <input id="settings-guard-search" type="search" placeholder="Search name, username or site" value={guardSearch} onChange={(event) => setGuardSearch(event.target.value)} />
@@ -3967,7 +4013,7 @@ setShowRecipientsModal(true)
 
   <hr />
 
-  <div className="settings-guards-list settings-scroll-list" tabIndex={0} role="region" aria-label="Guards list">
+  <div className="settings-guards-list" role="region" aria-label="Guards list">
   {guards.length > 0 && !guards.some((guard) => [guard.full_name, guard.username, guard.site_name].some((value) => String(value || "").toLocaleLowerCase().includes(guardSearch.trim().toLocaleLowerCase()))) && <p className="settings-muted-text">No matching guards.</p>}
   {[...guards]
   .filter((guard) => [guard.full_name, guard.username, guard.site_name].some((value) => String(value || "").toLocaleLowerCase().includes(guardSearch.trim().toLocaleLowerCase())))
@@ -4005,9 +4051,30 @@ setShowRecipientsModal(true)
     </div>
   ))}
 </div>
-</div>
+</div>}
+          <div className="settings-card">
+          <div className="settings-section-heading">
+            <h3>Guard Sessions</h3><span className="settings-workspace-chip">Read-only</span>
+          </div>
 
-  {hasPermission("users.view") && (
+          <div className="settings-item">
+            <span>Heartbeat</span>
+            <strong>30 sec</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Offline Timeout</span>
+            <strong>90 sec</strong>
+          </div>
+
+          <div className="settings-item">
+            <span>Auto Close</span>
+            <strong>Enabled</strong>
+          </div>
+        </div>
+        </>,
+        users: (hasPermission("users.view") || canViewRoles) && <>
+          {hasPermission("users.view") && (
   <div className="settings-card users-management-card">
     <h3>Users Management</h3>
 
@@ -4040,7 +4107,7 @@ setShowRecipientsModal(true)
   <label htmlFor="settings-user-search">Users <span>{users.length} total</span></label>
   <input id="settings-user-search" type="search" placeholder="Search name, username or role" value={userSearch} onChange={(event) => setUserSearch(event.target.value)} />
 </div>
-<div className="users-list settings-scroll-list" tabIndex={0} role="region" aria-label="Users list">
+<div className="users-list" role="region" aria-label="Users list">
 {loadingUsers && (
   <p className="settings-muted-text">Loading users...</p>
 )}
@@ -4100,42 +4167,7 @@ setShowRecipientsModal(true)
 </div>
 </div>
   )}
-
-<div className="settings-independent-columns">
-  <div className="settings-column">
-        <div className="settings-card">
-          <h3>Guard Sessions</h3>
-
-          <div className="settings-item">
-            <span>Heartbeat</span>
-            <strong>30 sec</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Offline Timeout</span>
-            <strong>90 sec</strong>
-          </div>
-
-          <div className="settings-item">
-            <span>Auto Close</span>
-            <strong>Enabled</strong>
-          </div>
-        </div>
-
-<div className="settings-card settings-integrations-card">
-  <div className="settings-section-heading"><h3>System Integrations</h3>
-    <button type="button" className="secondary-button" onClick={() => setShowIntegrationsModal(true)}>View Details</button>
-  </div>
-  <div className="settings-integration-summary">
-    {[["web_app", "Web App"], ["backend_api", "Backend API"], ["sms_gateway", "SMS Gateway"], ["voice_calls", "Voice Calls"], ["database", "Database"]].map(([key, label]) => (
-      <div className="settings-item" key={key}><span>{label}</span><SystemIntegrationStatus status={systemStatus?.services?.[key]?.status} /></div>
-    ))}
-  </div>
-</div>
-        <OperationalSettings configState={operationalConfigState} section="notifications" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
-  </div>
-  <div className="settings-column">
-  {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
+          {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
     <div className="settings-card role-management-card">
       <div className="role-management-header">
         <div>
@@ -4147,7 +4179,7 @@ setShowRecipientsModal(true)
         )}
       </div>
       {roleManagementError && <p className="settings-error-text">{roleManagementError}</p>}
-      <div className="role-management-list settings-scroll-list" tabIndex={0} role="region" aria-label="Roles list">
+      <div className="role-management-list" role="region" aria-label="Roles list">
         {dashboardRoles.map((role) => (
           <button
             type="button"
@@ -4168,11 +4200,24 @@ setShowRecipientsModal(true)
       </div>
     </div>
   )}
-<OperationalSettings configState={operationalConfigState} section="rules" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
-<OperationalSettings configState={operationalConfigState} section="ai" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+        </>,
+        system: <>
+          <div className="settings-card settings-integrations-card">
+  <div className="settings-section-heading"><h3>System Integrations</h3>
+    <button type="button" className="secondary-button" onClick={() => setShowIntegrationsModal(true)}>View Details</button>
+  </div>
+  <div className="settings-integration-summary">
+    {[["web_app", "Web App"], ["backend_api", "Backend API"], ["sms_gateway", "SMS Gateway"], ["voice_calls", "Voice Calls"], ["database", "Database"]].map(([key, label]) => (
+      <div className="settings-item" key={key}><span>{label}</span><SystemIntegrationStatus status={systemStatus?.services?.[key]?.status} /></div>
+    ))}
   </div>
 </div>
-      </section>
+          <div className="settings-workspace-stack">
+            <OperationalSettings configState={operationalConfigState} section="rules" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+            <OperationalSettings configState={operationalConfigState} section="ai" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+          </div>
+        </>,
+      }} />
 
       {showNewGuardModal && hasPermission("guards.manage") && (
         <SettingsDialog title="Create New Guard" onClose={() => setShowNewGuardModal(false)} actions={<button type="button" onClick={addGuard}>Add Guard</button>}>
@@ -6902,7 +6947,7 @@ recipient-row-modal
 
 // A change of authenticated scope invalidates the whole Settings presentation.
 // Unmounted requests cannot repopulate the next tenant's forms or credentials.
-export default function Settings({ permissions = null }) {
+export default function Settings({ permissions = null, workspaceUser = null }) {
   const session = readDashboardSession();
   const user = session?.user || {};
   const scope = JSON.stringify([
@@ -6913,5 +6958,5 @@ export default function Settings({ permissions = null }) {
     user.actor_company_id, user.is_system_owner, user.access_mode,
     [...(permissions || user.permissions || [])].sort(),
   ]);
-  return <SettingsContent key={scope} permissions={permissions} />;
+  return <SettingsContent key={scope} permissions={permissions} workspaceUser={workspaceUser} />;
 }
