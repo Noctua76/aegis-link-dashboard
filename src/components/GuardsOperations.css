@@ -50,3 +50,12 @@
 .guard-ops-causes li > p { margin: .35rem 0; }
 .guard-ops .guard-history-note { margin-top: 1rem; }
 .guard-ops .guard-history-note textarea { display: block; min-height: 5rem; width: 100%; }
+
+@media (max-width: 430px) {
+  .guard-ops-tab {
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    padding: .5rem .65rem;
+    font-size: .875rem;
+  }
+}
