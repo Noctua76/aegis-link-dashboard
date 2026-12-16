@@ -16,7 +16,8 @@ import reportLogoDataUrl from "./assets/aegis-logo.png?inline";
 import { createIncidentReportHtml } from "./utils/incidentReportHtml.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
-import SiteCard from "./components/SiteCard";
+import DashboardOverview from "./components/DashboardOverview";
+import { useDashboardOverview } from "./hooks/useDashboardOverview";
 import GuardsOperations from "./components/GuardsOperations";
 import { operationalView, normalizeOperationalSnapshot, retainOperationalSnapshot } from "./utils/guardOperational";
 import IncidentCard from "./components/IncidentCard";
@@ -322,6 +323,8 @@ const [readOnlyNotice, setReadOnlyNotice] =
       );
     }
 
+    const overviewRequest = init.signal && ["/dashboard/metrics", "/sites"].includes(requestPath);
+    const requestScope = overviewRequest ? nyraScope(readDashboardSession()) : null;
     const response = await originalFetch.call(
       window,
       input,
@@ -336,6 +339,10 @@ const [readOnlyNotice, setReadOnlyNotice] =
     .clone()
     .json()
     .catch(() => null);
+
+  if (overviewRequest && (init.signal.aborted || requestScope !== nyraScope(readDashboardSession()))) {
+    return response;
+  }
 
   const authFailure = classifyAuthenticatedFailure({
     status: response.status,
@@ -745,14 +752,9 @@ setCurrentUser(loginData);
   }
 };
 
-const [dashboardMetrics, setDashboardMetrics] = useState({
-  activeIncidents: 0,
-  alertsToday: 0,
-  responseTime: "0s",
-  guardsOnDuty: 0,
-});
-
-const [liveSites, setLiveSites] = useState([]);
+const overviewReady = authorizationReady && !tenantContextBusy &&
+  hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
+const overview = useDashboardOverview(API_BASE_URL, currentUser, overviewReady, pollingCapabilities);
 
 const [incidentTimeline, setIncidentTimeline] = useState({
   status: "normal",
@@ -1072,40 +1074,6 @@ const [resolvedFilters, setResolvedFilters] = useState({
 
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.dashboard) return undefined;
-  async function loadDashboardMetrics() {
-    try {
-      const sessionToken = getSessionToken();
-
-if (!sessionToken) return;
-
-const res = await fetch(
-  `${API_BASE_URL}/dashboard/metrics`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-
-      const data = await res.json();
-
-      setDashboardMetrics(data);
-
-    } catch (err) {
-      console.error("Dashboard metrics error:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-  }
-
-  loadDashboardMetrics();
-
-  const interval = setInterval(loadDashboardMetrics, 15000);
-
-  return () => clearInterval(interval);
-
-}, [currentUser, authorizationReady]);
-
-useEffect(() => {
-  if (!currentUser || !pollingCapabilities.dashboard) return undefined;
   async function loadIncidentTimeline() {
     try {
       const sessionToken = getSessionToken();
@@ -1143,38 +1111,6 @@ const res = await fetch(
   loadIncidentTimeline();
 
   const interval = setInterval(loadIncidentTimeline, 5000);
-
-  return () => clearInterval(interval);
-}, [currentUser, authorizationReady]);
-
-useEffect(() => {
-  if (!currentUser || !pollingCapabilities.sites) return undefined;
-  async function loadSites() {
-  try {
-    const sessionToken = getSessionToken();
-
-    if (!sessionToken) return;
-
-    const res = await fetch(
-      `${API_BASE_URL}/sites`,
-      {
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-        },
-      }
-    );
-
-    const data = await res.json();
-
-    setLiveSites(currentSites(data.sites));
-  } catch (err) {
-    console.error("Sites load error:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-  }
-}
-
-  loadSites();
-
-  const interval = setInterval(loadSites, 15000);
 
   return () => clearInterval(interval);
 }, [currentUser, authorizationReady]);
@@ -2066,70 +2002,8 @@ const renderIncidentLocation = (incident) => {
 
         {activeMenu === "Dashboard" && canRenderMenu("Dashboard") && (
   <>
-        <PageHeader title="Aegis Link Operations Console" subtitle="Live view of sites, guards, and active incidents" />
-
-        <section
-          className="dashboard-metrics-grid"
-          style={{
-            display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
-            gap: "16px",
-            marginBottom: "24px",
-          }}
-        >
-          <div style={{ background: "#181818", padding: "20px", borderRadius: "12px" }}>
-            <div>Active Incidents</div>
-            <div style={{ fontSize: "28px", marginTop: "10px", color: "#ff4d4f" }}>
-            {dashboardMetrics.activeIncidents}
-           </div>
-          </div>
-
-          <div style={{ background: "#181818", padding: "20px", borderRadius: "12px" }}>
-            <div>Alerts Today</div>
-            <div style={{ fontSize: "28px", marginTop: "10px" }}>
-            {dashboardMetrics.alertsToday}
-            </div>
-          </div>
-
-          <div style={{ background: "#181818", padding: "20px", borderRadius: "12px" }}>
-            <div>Response Time</div>
-            <div style={{ fontSize: "28px", marginTop: "10px" }}>
-            {dashboardMetrics.responseTime}
-            </div>
-          </div>
-
-          <div style={{ background: "#181818", padding: "20px", borderRadius: "12px" }}>
-            <div>Guards On Duty</div>
-            <div style={{ fontSize: "28px", marginTop: "10px", color: "#22c55e" }}>
-            {dashboardMetrics.guardsOnDuty}
-            </div>
-          </div>
-        </section>
-
-        <section style={{ marginBottom: "24px" }}>
-          <h2
-            style={{
-              marginBottom: "16px",
-              fontSize: "24px",
-              fontWeight: "700",
-              color: "#ffffff",
-            }}
-          >
-            Sites Overview
-          </h2>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))",
-              gap: "16px",
-            }}
-          >
-            {liveSites.map((site, index) => (
-  <SiteCard key={index} site={site} />
-))}
-          </div>
-        </section>
+        <DashboardOverview key={nyraScope(currentUser, overviewReady)} {...overview}
+          user={verifiedWorkspaceSession.current?.user} ready={overviewReady} />
 
         <GuardsOperations key={guardDutyIdentity} duty={guardDutyView} operations={guardOperations}
           apiBase={API_BASE_URL} token={getDashboardSessionToken(currentUser)} allowed={pollingCapabilities.guards}

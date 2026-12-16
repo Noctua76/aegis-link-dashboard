@@ -13,7 +13,7 @@ function section(start, end) {
   return source.slice(a, b);
 }
 const login = section('const handleLogin =', 'const handlePasswordChange =');
-const password = section('const handlePasswordChange =', 'const [dashboardMetrics');
+const password = section('const handlePasswordChange =', 'const overviewReady');
 const logout = section('const handleLogout =', 'const [activeMenu');
 const restore = section('useEffect(() => {\n  if (!startupSession', 'const hasPermission');
 const fallback = section('useEffect(() => {\n  if (!authorizationReady || !currentUser || menuItems', '\n\nuseEffect');

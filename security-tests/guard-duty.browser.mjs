@@ -35,7 +35,7 @@ test('full Dashboard: accurate scoped guard cards, fixed site positions, stale/u
   if(mode==='denied-text'){status=403;data='Forbidden'}
   if(hold)await new Promise(resolve=>pending.push(resolve));
  }
- else if(url.pathname==='/sites')data={status:'ok',sites:[{id:1,name:'Synthetic North Site',location:'Synthetic City',site_phone:'TEST-ONLY',guards_assigned:2,on_duty:1,active_guard:'Demo Guard Alpha',status_class:'normal',status_label:'Normal'}]};
+ else if(url.pathname==='/sites')data={status:'ok',sites:[{id:1,company_id:company,status:'active',name:'Synthetic North Site',location:'Synthetic City',site_phone:'TEST-ONLY',guards_assigned:2,on_duty:1,active_guard:'Demo Guard Alpha',status_class:'normal',status_label:'Normal'}]};
  else if(url.pathname==='/dashboard/metrics')data={activeIncidents:0,alertsToday:0,responseTime:'—',guardsOnDuty:2};
  else if(url.pathname==='/dashboard/incident-timeline')data={status:'normal'};
  await r.respond({status,headers,contentType:'application/json',body:typeof data==='string'?data:JSON.stringify(data)}).catch(()=>{});
