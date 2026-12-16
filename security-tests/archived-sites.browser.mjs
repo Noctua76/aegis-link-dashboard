@@ -39,7 +39,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  for(const name of ['Dashboard','Live Incidents','Patrols','Settings','Event Logs','Shift Reports','Analytics']){
   await nav(name);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,name+' overflow');
   if(!baseline){
-   if(name==='Dashboard'){assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived'));assert.equal(await page.$eval('.guard-duty-count',e=>e.textContent),'1 On Duty');}
+   if(name==='Dashboard'){assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived'));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');}
    if(name==='Live Incidents'){assert.ok(!(await page.$$eval('.incident-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));}
    if(name==='Patrols'){assert.ok(!(await page.$$eval('.patrol-site-sections',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));assert.ok(!(await page.$eval('.random-schedule-viewer',e=>e.textContent)).includes('Archived Synthetic'));assert.ok(await page.$('.archived-patrol-history'));assert.ok((await page.$eval('select[aria-label="Archived patrol history site"]',e=>e.textContent)).includes('Archived Synthetic'));}
    if(name==='Settings'){const values=await page.$$eval('select',es=>es.filter(e=>!e.closest('.patrol-corrections-card')).map(e=>({label:e.getAttribute('aria-label'),text:e.textContent})));assert.ok(values.filter(v=>v.label==='Assign guard to site').every(v=>!v.text.includes('Archived Synthetic')));}
@@ -51,7 +51,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  }
  if(!baseline){
   await page.setViewport({width:390,height:844});await nav('Patrols');await page.select('select[aria-label="Archived patrol history site"]','3');await page.evaluate(()=>[...document.querySelectorAll('button')].find(e=>e.textContent==='Completed Patrol History').click());await page.waitForNetworkIdle({idleTime:100,timeout:10000});assert.ok(calls.includes('/patrols/completed-history'));await snap('archived-history-390');await nav('Dashboard');
-  restored=true;await page.evaluate(()=>window.syntheticTimers.filter(t=>[5000,10000,15000].includes(t.ms)).forEach(t=>t.fn()));await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card')].some(e=>e.textContent.includes('Archived Synthetic')));assert.equal(await page.$eval('.guard-duty-count',e=>e.textContent),'1 On Duty');await snap('restored-inactive-390');
+  restored=true;await page.evaluate(()=>window.syntheticTimers.filter(t=>[5000,10000,15000].includes(t.ms)).forEach(t=>t.fn()));await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card')].some(e=>e.textContent.includes('Archived Synthetic')));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');await snap('restored-inactive-390');
   tenant=2;await page.reload();await page.waitForNetworkIdle({idleTime:100,timeout:10000});assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(output)fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify({baseline,measures,externalRequests:external.length,errors,calls},null,2));

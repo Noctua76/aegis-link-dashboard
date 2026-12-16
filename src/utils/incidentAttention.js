@@ -15,25 +15,29 @@ export function createIncidentAttentionTracker({ url, headers, onChange, onMonit
   let state = emptyIncidentAttention(), disposed = false, pending = null, controller;
   const publish = next => { if (!disposed) { state = next; onChange(next); } };
   return {
-    refresh() {
+    refresh(requestUrl = url, onSnapshot) {
       if (disposed || pending) return pending;
       controller = new AbortController();
       let deadline;
       pending = (async () => {
+        let received = false;
         try {
           const data = await Promise.race([
             (async () => {
-              const response = await fetchImpl(url, { headers, cache: 'no-store', signal: controller.signal });
+              const response = await fetchImpl(requestUrl, { headers, cache: 'no-store', signal: controller.signal });
               if (!response.ok) throw Object.assign(new Error('Incident refresh unavailable'), { status: response.status });
               return response.json();
             })(),
             new Promise((_, reject) => { deadline = setTimeout(() => { controller.abort(); reject(new Error('Incident refresh deadline')); }, timeoutMs); }),
           ]);
           if (disposed) return;
+          received = true;
+          onSnapshot?.(data);
           if (Array.isArray(data?.cards)) onMonitoring?.(data.cards);
           const counts = normalizeOpenIncidentCounts(data?.open_incident_counts);
           publish({ counts, freshness: 'current', lastConfirmedAt: now() });
         } catch (error) {
+          if (!disposed && !received) onSnapshot?.(null);
           publish([401, 403].includes(error?.status)
             ? { counts: null, freshness: 'unavailable', lastConfirmedAt: null }
             : { ...state, freshness: state.counts ? 'stale' : 'unavailable' });

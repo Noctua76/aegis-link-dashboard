@@ -10,31 +10,34 @@ function GuardIcon({ type }) {
   );
 }
 
-function GuardStatus({ guard, operational, verified = true, onHistory }) {
+function GuardStatus({ guard, operational, verified = true, onHistory, summary = false, onFocusSeverity }) {
   const onDuty = hasGuardOnDuty(guard);
   const cause = operational?.causes?.[0];
   const sessions=(operational?.duty_sessions||[]).filter(s=>String(s.site_id)===String(guard?.site_id));
   const shift=sessions.length===1?sessions[0]:null;
   const severity = cause ? operational.severity : 'normal';
-  const tone = severity !== 'normal' ? severity : !verified ? 'unknown' : onDuty ? 'on' : 'off';
+  const tone = !summary && severity !== 'normal' ? severity : !verified ? 'unknown' : onDuty ? 'on' : 'off';
   return (
     <article className={`guard-status-card guard-duty-card guard-duty-card--${tone}`}>
       <div className="guard-duty-card-top">
         <span className="guard-duty-card-icon"><GuardIcon /></span>
-        <span className="guard-duty-card-badge"><span aria-hidden="true" />{severity !== "normal" ? `${onDuty?"ON DUTY":"NO DUTY"} · ${severity.toUpperCase()}` : onDuty ? "ON DUTY" : "NO DUTY"}</span>
+        <span className="guard-duty-card-badge"><span aria-hidden="true" />{!summary && severity !== "normal" ? `${onDuty?"ON DUTY":"NO DUTY"} · ${severity.toUpperCase()}` : onDuty ? "ON DUTY" : "NO DUTY"}</span>
       </div>
       <div className="guard-duty-card-identity">
         <h3>{onDuty ? guard.full_name : guard?.display_name || "No guard on duty"}</h3>
         <p className="guard-duty-card-site"><GuardIcon type="site" /><span>{guard?.site_name || (onDuty ? "Site unavailable" : "None")}</span></p>
       </div>
-      {cause && <div className="guard-operational-cause">
+      {cause && !summary && <div className="guard-operational-cause">
         <p><strong>{cause.description}</strong>{cause.incident_id ? ` · Incident #${cause.incident_id}` : ''}{cause.site_name&&((cause.site_id!=null&&String(cause.site_id)!==String(guard?.site_id))||cause.site_name!==guard?.site_name)?` · ${cause.site_name}`:''}</p>
         <p className="guard-active-cause-count">{operational.causes.length} active {operational.causes.length===1?'cause':'causes'}</p>
       </div>}
-      {onDuty&&<GuardShiftSummary shift={shift} fallbackLogin={guard.check_in_time} compact/>}
+      {onDuty&&<GuardShiftSummary shift={shift} fallbackLogin={guard.check_in_time} compact showWindow={summary}/>}
+      {summary && onDuty && (cause
+        ? <button className="guard-operational-button" onClick={() => onFocusSeverity(severity)}>{severity === 'critical' ? 'Critical' : 'Attention'} →</button>
+        : <p>{verified ? 'Normal operation' : 'Operational status unconfirmed'}</p>)}
       {!verified && <p className="guard-operational-verification">Operational assessment is not currently verified.</p>}
       {guard?.guard_id && onHistory && <button className="guard-operational-button" onClick={() => onHistory(guard.guard_id)}>View History</button>}
-      {!onDuty&&<div className="guard-duty-card-login">
+      {!summary&&!onDuty&&<div className="guard-duty-card-login">
         <GuardIcon type="time" />
         <span>Logged in <strong>—</strong></span>
       </div>}

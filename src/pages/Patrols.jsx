@@ -26,7 +26,7 @@ const formatPatrolStatus = (status) => ({
   scheduled: "Scheduled",
 })[status] || status || "-";
 
-function Patrols({ permissions = [] }) {
+function Patrols({ permissions = [], initialMissedScope = null }) {
   const sessionUser = readDashboardSession()?.user || {};
   const canManagePatrols = hasDashboardPermission(
     { ...sessionUser, permissions },
@@ -453,6 +453,23 @@ const loadMissedHistory = async ({
     setMissedHistoryLoading(false);
   }
 };
+
+// A link from Assignment Issues opens the existing, authorized history for that site and day.
+const [openedInvestigation, setOpenedInvestigation] = useState(null);
+useEffect(()=>{
+  if(!initialMissedScope||initialMissedScope===openedInvestigation)return;
+  const site=patrolSites.find(row=>String(row.site_id)===String(initialMissedScope.siteId));
+  if(!site)return;
+  const {day}=initialMissedScope;
+  setOpenedInvestigation(initialMissedScope);
+  setSelectedMissedHistorySite(site);
+  setMissedHistoryModalOpen(true);
+  setMissedHistoryType("all");
+  setMissedHistoryFrom(day);
+  setMissedHistoryTo(day);
+  setMissedHistoryPointId("");
+  loadMissedHistory({siteId:site.site_id,from:day,to:day});
+},[initialMissedScope,openedInvestigation,patrolSites]);
 
 const loadCompletedHistory = async ({
   siteId,

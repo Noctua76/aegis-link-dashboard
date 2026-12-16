@@ -42,21 +42,24 @@ export default function Nyra({ cards, loading, enabled, available, complete, err
       <header className="nyra-header">
         <img className="nyra-avatar" src={owl} alt="" />
         <div className="nyra-title"><h2>NYRA</h2><p>Ενημερώσεις βάρδιας</p></div>
-        <button type="button" className="nyra-icon-button" onClick={toggleSound} disabled={!allowed} aria-label={sound ? 'Απενεργοποίηση ήχου NYRA' : 'Ενεργοποίηση ήχου NYRA'} aria-pressed={sound} title={sound ? audio.ready ? 'Ήχος NYRA ενεργός' : 'Ήχος NYRA ενεργός · αναμονή αλληλεπίδρασης' : 'Ήχος NYRA ανενεργός'}><SoundIcon on={sound} /></button>
+        {allowed && <button type="button" className="nyra-icon-button" onClick={toggleSound} aria-label={sound ? 'Απενεργοποίηση ήχου NYRA' : 'Ενεργοποίηση ήχου NYRA'} aria-pressed={sound} title={sound ? audio.ready ? 'Ήχος NYRA ενεργός' : 'Ήχος NYRA ενεργός · αναμονή αλληλεπίδρασης' : 'Ήχος NYRA ανενεργός'}><SoundIcon on={sound} /></button>}
         <button ref={closeButton} type="button" className="nyra-icon-button nyra-close" onClick={close} aria-label="Κλείσιμο NYRA">×</button>
       </header>
       <div className="nyra-messages" role="log" aria-label="Ενημερώσεις ζωντανής εικόνας" aria-live="polite" aria-relevant="additions text">
-        <div className="nyra-date">
+        {allowed && <div className="nyra-date">
           <span className="nyra-pending" role="status">{pendingLabel}</span>
           <button type="button" className="nyra-test-sound" onClick={testSound}
-            disabled={!allowed || testingSound} aria-busy={testingSound}>Δοκιμή ήχου</button>
-        </div>
-        {sound && !audio.ready && !soundError && <p className="nyra-notice" role="status">Ο ήχος αναμένει άδεια αναπαραγωγής από τον φυλλομετρητή.</p>}
-        {ackError&&<p role="alert" className="nyra-notice">{ackError}</p>}
-        {!allowed && <p className="nyra-empty">Δεν έχεις πρόσβαση σε ζωντανή εικόνα με την τρέχουσα εξουσιοδότηση.</p>}
+            disabled={testingSound} aria-busy={testingSound}>Δοκιμή ήχου</button>
+        </div>}
+        {allowed && sound && !audio.ready && !soundError && <p className="nyra-notice" role="status">Ο ήχος αναμένει άδεια αναπαραγωγής από τον φυλλομετρητή.</p>}
+        {allowed && ackError &&<p role="alert" className="nyra-notice">{ackError}</p>}
+        {!allowed && <div className="nyra-empty">
+          <strong>Περιορισμένη πρόσβαση</strong>
+          <p>Η ζωντανή μετάδοση και οι σχετικές ηχητικές ειδοποιήσεις δεν είναι διαθέσιμες με την τρέχουσα εξουσιοδότηση.</p>
+        </div>}
         {allowed && loading && <p className="nyra-empty" role="status">Έλεγχος ενημερώσεων…</p>}
         {allowed && error && <p className="nyra-notice" role="status">{error}</p>}
-        {soundError && <p className="nyra-notice" role="status">{soundError}</p>}
+        {allowed && soundError && <p className="nyra-notice" role="status">{soundError}</p>}
         {allowed && !loading && !error && !enabled && <p className="nyra-empty">Η ζωντανή εικόνα δεν είναι ενεργοποιημένη για αυτή την εταιρεία.</p>}
         {allowed && cards.map(c => {
           const uncertain = !available || c.unconfirmed;

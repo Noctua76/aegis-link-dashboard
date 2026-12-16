@@ -1,0 +1,61 @@
+.guard-ops-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .625rem;
+  margin: .75rem 0 1rem;
+}
+.guard-ops-duty { --guard-category: #64ad92; }
+.guard-ops-attention { --guard-category: #b18441; }
+.guard-ops-critical { --guard-category: #a35668; }
+.guard-ops-reviews { --guard-category: #6196bd; }
+.guard-ops-assignments { --guard-category: #9276b8; }
+.guard-ops-tab {
+  padding: .95rem .95rem;
+  border: 1px solid #394047;
+  border-radius: 1rem;
+  background: #1b2028;
+  color: #ebeff3;
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.guard-ops-tab:hover { background: color-mix(in srgb, var(--guard-category) 16%, #171a20); }
+.guard-ops-tab[aria-selected="true"] {
+  background: color-mix(in srgb, var(--guard-category) 48%, #251b23);
+  border-color: #9ba1a9;
+  color: #f8f3f5;
+}
+.guard-ops-tab:active { transform: translateY(1px); }
+.guard-ops-tab:focus-visible, .guard-ops [role="tabpanel"]:focus-visible {
+  outline: 2px solid #f1f5f9;
+  outline-offset: 3px;
+}
+.guard-ops-subheading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .6rem; }
+.guard-ops-selection { margin: .6rem 0 .4rem; font-size: 1rem; }
+.guard-ops-card {
+  display: grid;
+  align-content: start;
+  gap: .6rem;
+  border: 1px solid color-mix(in srgb, var(--guard-category) 38%, #303641);
+  background: #171a20;
+  color: #eef0f4;
+}
+.guard-ops-card h3, .guard-ops-card p, .guard-ops-card dl, .guard-ops-card dd { margin: 0; }
+.guard-ops-card dd { font-size: 1.65rem; font-weight: 700; color: var(--guard-category); }
+.guard-ops-card .guard-ops-site { color: #b7bfcc; }
+.guard-ops-causes { list-style: none; padding: 0; margin: 0; }
+.guard-ops-causes li { border-top: 1px solid #39404d; padding: .55rem 0; }
+.guard-ops-causes li > p { margin: .35rem 0; }
+.guard-ops .guard-history-note { margin-top: 1rem; }
+.guard-ops .guard-history-note textarea { display: block; min-height: 5rem; width: 100%; }
+
+@media (max-width: 430px) {
+  .guard-ops-tab {
+    min-block-size: 44px;
+    max-inline-size: 100%;
+    padding: .5rem .65rem;
+    font-size: .875rem;
+  }
+}
