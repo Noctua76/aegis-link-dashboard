@@ -262,9 +262,9 @@ function AdminAuditLogs({ permissions = [] }) {
           style={{
             padding: "10px",
             borderRadius: "8px",
-            background: "#111",
-            color: "#fff",
-            border: "1px solid #333",
+            background: "var(--dashboard-page-field)",
+            color: "var(--dashboard-page-text)",
+            border: "1px solid var(--dashboard-page-control-border)",
           }}
         />
 
@@ -276,9 +276,9 @@ function AdminAuditLogs({ permissions = [] }) {
           style={{
             padding: "10px",
             borderRadius: "8px",
-            background: "#111",
-            color: "#fff",
-            border: "1px solid #333",
+            background: "var(--dashboard-page-field)",
+            color: "var(--dashboard-page-text)",
+            border: "1px solid var(--dashboard-page-control-border)",
           }}
         />
 
@@ -286,9 +286,9 @@ function AdminAuditLogs({ permissions = [] }) {
   onClick={() => setStatusFilter("all")}
   style={{
     cursor: "pointer",
-    background: statusFilter === "all" ? "#4b5563" : "#2a2a2a",
-    color: "#fff",
-    border: "1px solid #6b7280",
+    background: statusFilter === "all" ? "var(--dashboard-page-selected)" : "var(--dashboard-page-control)",
+    color: "var(--dashboard-page-text)",
+    border: `1px solid var(--dashboard-page-${statusFilter === "all" ? "selected-border" : "control-border"})`,
     padding: "10px 18px",
     borderRadius: "8px",
     opacity: statusFilter === "all" ? 1 : 0.8,
@@ -350,9 +350,9 @@ function AdminAuditLogs({ permissions = [] }) {
   onClick={exportSessions}
   style={{
     marginLeft: "auto",
-    color: "#fff",
-    background: "transparent",
-    border: "1px solid #444",
+    color: "var(--dashboard-page-text)",
+    background: "var(--dashboard-page-control)",
+    border: "1px solid var(--dashboard-page-control-border)",
     padding: "10px 22px",
     borderRadius: "8px",
     cursor: "pointer",
@@ -491,7 +491,7 @@ function AdminAuditLogs({ permissions = [] }) {
   </table>
 </div>
 
-      <div style={{ marginTop: "14px", color: "#b8c2cc" }}>
+      <div style={{ marginTop: "14px", color: "var(--dashboard-page-muted)" }}>
         Total: {filteredSessions.length}
       </div>
     </section>

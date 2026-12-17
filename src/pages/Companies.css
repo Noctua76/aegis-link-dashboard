@@ -3,7 +3,6 @@
 .companies-header h1, .companies-modal h2 { margin: 5px 0 6px; }
 .companies-header p { margin: 0; color: #9ca3af; }
 .companies-eyebrow { color: #60a5fa; font-size: 11px; font-weight: 800; letter-spacing: .14em; }
-.companies-primary { border-color: #2563eb !important; background: #2563eb !important; color: white !important; }
 .companies-page button { cursor: pointer; border: 1px solid #374151; border-radius: 8px; background: #18181b; color: #e5e7eb; padding: 10px 14px; font-weight: 700; }
 .companies-page button:disabled { cursor: wait; opacity: .65; }
 .companies-error { margin-bottom: 16px; border: 1px solid #7f1d1d; border-radius: 10px; background: #2b1114; color: #fecaca; padding: 12px 14px; }
