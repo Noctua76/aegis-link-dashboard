@@ -122,6 +122,21 @@
   background-color: #31516a;
 }
 
+.companies-page > .aegis-page-header .companies-primary {
+  background-color: var(--dashboard-page-panel);
+  border-color: var(--dashboard-page-border);
+  border-radius: 12px;
+}
+
+.companies-page > .aegis-page-header .companies-primary:hover:not(:disabled) {
+  background-color: var(--dashboard-page-hover);
+  border-color: var(--dashboard-page-hover-border);
+}
+
+.companies-page > .aegis-page-header .companies-primary:focus-visible {
+  outline-offset: 2px;
+}
+
 .admin-audit-page .audit-toolbar button[type="button"]:hover:not(:disabled) {
   --dashboard-page-control: var(--dashboard-page-hover);
   --dashboard-page-control-border: var(--dashboard-page-hover-border);
@@ -156,6 +171,15 @@
 
 .guards-page .guard-card:hover,
 .sites-page .site-card:hover { border-color: var(--dashboard-page-hover-border); }
+
+.guards-page .location-card > :is(.current-session-card, .previous-session-list) {
+  outline: 1px solid var(--dashboard-page-control-border);
+  outline-offset: -1px;
+}
+
+.patrols-page .patrol-summary-grid > .system-status-card {
+  border-color: var(--dashboard-page-control-border);
+}
 
 .event-logs-page .coverage-summary-block hr,
 .guards-page .previous-session-row { border-color: var(--dashboard-page-border); }

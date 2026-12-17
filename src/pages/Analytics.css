@@ -782,6 +782,14 @@
     border-color: var(--dashboard-page-border);
   }
 
+  .site-analytics :is(.analytics-staffing-panel, .analytics-compact-panel, .analytics-patrol-full-width) .analytics-detail-row {
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border: 1px solid #263248;
+    border-radius: 10px;
+    background: var(--dashboard-page-field);
+  }
+
   .site-analytics :is(.analytics-toolbar select, .analytics-chart-controls select) {
     background-color: var(--dashboard-page-field);
     border-color: var(--dashboard-page-border);

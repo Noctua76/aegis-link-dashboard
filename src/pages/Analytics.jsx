@@ -389,14 +389,14 @@ function Analytics({ token, canExport }) {
           {details && (
             <>
               <SiteAssessmentSummary assessment={assessment} siteName={site.site_name} days={days} />
-              <section className="analytics-table-card">
+              <section className="analytics-table-card analytics-staffing-panel">
                 <h3>Historical Staffing · {days} Days</h3>
                 <MetricRow label="Minimum historically assigned guards" value={coverage?.minimum_assigned_guards} />
                 <MetricRow label="Average historically assigned guards" value={coverage?.average_assigned_guards} />
                 <MetricRow label="Staffing Adequacy" value={assessment?.staffing_adequacy} suffix="%" />
                 <p className="analytics-note">These figures use staffing and shift settings recorded during the selected period. Missing historical records are shown as No Data.</p>
               </section>
-              <section className="analytics-table-card">
+              <section className="analytics-table-card analytics-staffing-panel">
                 <h3>Staffing Design · Settings Reference</h3>
                 <MetricRow label="Required weekly hours" value={coverage?.current_staffing_design?.weekly_required_hours} suffix=" h" />
                 <MetricRow label="Recommended minimum guards (8h × 5 days)" value={coverage?.current_staffing_design?.recommended_minimum_guards} />
