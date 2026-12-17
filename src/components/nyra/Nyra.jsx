@@ -9,8 +9,15 @@ function SoundIcon({ on }) {
 
 export default function Nyra({ cards, loading, enabled, available, complete, error, allowed, tone, onView, newLiveId, onOpenReport, onAcknowledge }) {
   const [open, setOpen] = useState(false), [audio, setAudio] = useState(tone.status), [soundError, setSoundError] = useState(''), [ackBusy,setAckBusy]=useState(null), [ackError,setAckError]=useState('');
-  const [testingSound, setTestingSound] = useState(false);
   const sound = audio.wanted;
+  const testingSound = audio.testState === 'starting' || audio.testState === 'playing';
+  const cancelMutedTest = testingSound && !sound;
+  const testNotice = {
+    starting: 'Προετοιμασία δοκιμής ήχου…',
+    playing: 'Δοκιμή ήχου σε εξέλιξη…',
+    busy: 'Ο ήχος NYRA χρησιμοποιείται σε άλλη καρτέλα.',
+    unavailable: 'Δεν ήταν δυνατή η αναπαραγωγή. Ελέγξτε την άδεια ήχου της σελίδας.',
+  }[audio.testState];
   const pendingLabel = allowed && enabled && available && complete
     ? cards.length ? `Εκκρεμείς ενημερώσεις (${cards.length})` : 'Δεν υπάρχουν εκκρεμείς ενημερώσεις'
     : '';
@@ -20,15 +27,13 @@ export default function Nyra({ cards, loading, enabled, available, complete, err
   useEffect(() => { if (open && focusOnOpen.current) closeButton.current?.focus(); }, [open]);
   const close = () => { setOpen(false); launcher.current?.focus(); };
   const toggleSound = async () => {
-    if (sound) { tone.disable(); setSoundError(''); }
+    if (sound || cancelMutedTest) { tone.disable(); setSoundError(''); }
     else setSoundError(await tone.enable() ? '' : 'Ο ήχος αναμένει άδεια αναπαραγωγής από τον φυλλομετρητή.');
   };
-  const testSound = async () => {
-    setTestingSound(true);
+  const testSound = () => {
+    if (!allowed || !enabled) return;
     setSoundError('');
-    try {
-      if (!await tone.test()) setSoundError('Η δοκιμή ήχου δεν ήταν διαθέσιμη. Ελέγξτε την άδεια ήχου της σελίδας.');
-    } finally { setTestingSound(false); }
+    void tone.test();
   };
   const acknowledge = async capture => {
     setAckBusy(String(capture.report_id));
@@ -42,16 +47,17 @@ export default function Nyra({ cards, loading, enabled, available, complete, err
       <header className="nyra-header">
         <img className="nyra-avatar" src={owl} alt="" />
         <div className="nyra-title"><h2>NYRA</h2><p>Ενημερώσεις βάρδιας</p></div>
-        {allowed && <button type="button" className="nyra-icon-button" onClick={toggleSound} aria-label={sound ? 'Απενεργοποίηση ήχου NYRA' : 'Ενεργοποίηση ήχου NYRA'} aria-pressed={sound} title={sound ? audio.ready ? 'Ήχος NYRA ενεργός' : 'Ήχος NYRA ενεργός · αναμονή αλληλεπίδρασης' : 'Ήχος NYRA ανενεργός'}><SoundIcon on={sound} /></button>}
+        {allowed && <button type="button" className="nyra-icon-button" onClick={toggleSound} aria-label={cancelMutedTest ? 'Ακύρωση δοκιμής ήχου' : sound ? 'Απενεργοποίηση ήχου NYRA' : 'Ενεργοποίηση ήχου NYRA'} aria-pressed={sound} title={cancelMutedTest ? 'Ακύρωση δοκιμής ήχου' : sound ? audio.ready ? 'Ήχος NYRA ενεργός' : 'Ήχος NYRA ενεργός · αναμονή αλληλεπίδρασης' : 'Ήχος NYRA ανενεργός'}><SoundIcon on={sound} /></button>}
         <button ref={closeButton} type="button" className="nyra-icon-button nyra-close" onClick={close} aria-label="Κλείσιμο NYRA">×</button>
       </header>
       <div className="nyra-messages" role="log" aria-label="Ενημερώσεις ζωντανής εικόνας" aria-live="polite" aria-relevant="additions text">
         {allowed && <div className="nyra-date">
           <span className="nyra-pending" role="status">{pendingLabel}</span>
           <button type="button" className="nyra-test-sound" onClick={testSound}
-            disabled={testingSound} aria-busy={testingSound}>Δοκιμή ήχου</button>
+            disabled={!enabled || testingSound} aria-busy={testingSound}>Δοκιμή ήχου</button>
         </div>}
-        {allowed && sound && !audio.ready && !soundError && <p className="nyra-notice" role="status">Ο ήχος αναμένει άδεια αναπαραγωγής από τον φυλλομετρητή.</p>}
+        {allowed && sound && !audio.ready && !soundError && !testNotice && <p className="nyra-notice" role="status">Ο ήχος αναμένει άδεια αναπαραγωγής από τον φυλλομετρητή.</p>}
+        {allowed && testNotice && <p className="nyra-notice" role="status">{testNotice}</p>}
         {allowed && ackError &&<p role="alert" className="nyra-notice">{ackError}</p>}
         {!allowed && <div className="nyra-empty">
           <strong>Περιορισμένη πρόσβαση</strong>

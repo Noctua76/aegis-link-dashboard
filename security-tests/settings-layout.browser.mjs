@@ -29,6 +29,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await page.setRequestInterception(true);page.on('pageerror',e=>errors.push(e.message));
   page.on('dialog',d=>{dialogs.push(d.message());d.accept();});
   page.on('request',async r=>{
+   if(r.url().startsWith(origin) && r.url().endsWith('?synthetic-image-failure'))return r.abort();
    if(r.url().startsWith(origin)||/^(data:|blob:|about:)/.test(r.url()))return r.continue();
    const url=new URL(r.url());
    if(url.hostname!=='synthetic-api.invalid'){external.push(r.url());return r.abort();}
@@ -98,7 +99,14 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     await page.locator(selector).click();
     await page.waitForSelector(`${selector}[aria-selected="true"]`);
   };
-  const until=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error('Synthetic transport stage not reached');};
+  const until=async (predicate,timeout=2000,message='Synthetic transport stage not reached')=>{
+    const deadline=performance.now()+timeout;
+    do{
+      if(predicate())return;
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }while(performance.now()<deadline);
+    throw Error(message);
+  };
   const input=async(selector,value)=>page.$eval(selector,(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);
   await page.setViewport({width:1440,height:1000});await page.goto(origin+'/__settings');await page.waitForFunction(()=>document.body.textContent.includes('Synthetic Person 40'),{timeout:10000}).catch(async e=>{throw new Error(JSON.stringify({error:e.message,errors,calls,external,text:(await page.$eval('body',e=>e.innerText)).slice(0,1500)}));});
   await until(()=>releaseSites);
@@ -161,19 +169,82 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     assert.ok(!calls.some(c=>c.method!=='GET'||(!pollPaths.includes(c.path)&&c.path.includes('/search'))));
 
     const tabs=['alerts','sites','guards','users','system','owner'];
+    const artAnchors=['Notifications','Add Site','Guard Sessions','Role Management','System Integrations','Patrol Corrections'];
+    const activeArt='.settings-workspace-panel:not([hidden]) .settings-illustration';
+    const rolesShown=amount=>page.$$eval('.role-management-row',(rows,n)=>rows.forEach((row,i)=>{
+      row.style.display=i<n?'':'none';
+    }),amount);
+    await page.waitForFunction(()=>document.querySelectorAll('.role-management-row').length===40);
+    await rolesShown(3);
     for(const id of tabs){
       await category(id);
       assert.deepEqual(await page.$$eval('[data-settings-panel]:not([hidden])',es=>es.map(e=>e.dataset.settingsPanel)),[id]);
+      const art=await page.$eval(activeArt,e=>{
+        const grid=e.parentElement.parentElement,img=e.querySelector('img');
+        const height=grid.getBoundingClientRect().height, scrollHeight=document.documentElement.scrollHeight;
+        const gap=e.clientHeight,visible=img.getClientRects().length>0;
+        e.style.display='none';
+        const unchanged=height===grid.getBoundingClientRect().height && scrollHeight===document.documentElement.scrollHeight;
+        e.style.removeProperty('display');
+        return { theme:e.dataset.theme, index:[...grid.children].indexOf(e.parentElement),
+          anchor:e.previousElementSibling.querySelector('h2,h3')?.textContent,
+          unchanged,gap,visible, alt:img.alt, accessibility:e.getAttribute('aria-hidden') };
+      });
+      assert.equal(art.theme,id);
+      assert.equal(art.index,id==='system'?0:1);
+      assert.ok(art.anchor.includes(artAnchors[tabs.indexOf(id)]));
+      assert.ok(art.unchanged,'Decoration does not grow the grid or page');
+      assert.equal(art.visible,art.gap>=64);
+      assert.equal(art.alt,'');
+      assert.equal(art.accessibility,'true');
+      if(art.visible)await page.waitForFunction(s=>document.querySelector(s+' img').naturalWidth===1199,{},activeArt);
       if(output){
         await mkdir(output,{recursive:true});
         await page.evaluate(()=>scrollTo(0,0));
         await page.screenshot({path:`${output}/AEGIS-Link-Settings-${id}-Desktop.png`});
-        await page.setViewport({width:390,height:844});
+      }
+      await page.setViewport({width:390,height:844});
+      assert.equal(await page.$eval(activeArt,e=>getComputedStyle(e).display),'none');
+      if(output){
         await page.evaluate(()=>scrollTo(0,0));
         await page.screenshot({path:`${output}/AEGIS-Link-Settings-${id}-Mobile.png`});
-        await page.setViewport({width:1440,height:1000});
       }
+      await page.setViewport({width:1440,height:1000});
     }
+    await category('users');
+    const showUsers=amount=>page.$$eval('.users-list .settings-item',(rows,n)=>rows.forEach((row,i)=>{
+      row.style.display=i<n?'':'none';
+    }),amount);
+    await showUsers(10);
+    const gap=()=>page.$eval(activeArt,e=>e.clientHeight);
+    const capture=async name=>{if(output){await page.evaluate(()=>scrollTo(0,0));await page.screenshot({path:`${output}/${name}.png`});}};
+    const initialGap=await gap();
+    assert.ok(initialGap>=128,'Synthetic Users card leaves measurable free space');
+    await capture('graphic-users-initial');
+    for(let shown=4;shown<=16 && await gap()>235;shown++)await rolesShown(shown);
+    const smallerGap=await gap();
+    assert.ok(smallerGap>=64 && smallerGap<initialGap,'Longer Roles card shrinks the illustration');
+    await capture('graphic-users-smaller');
+    await rolesShown(40);
+    assert.equal(await page.$eval(activeArt+' img',img=>img.getClientRects().length),0);
+    await capture('graphic-users-hidden');
+    await rolesShown(3);
+    assert.equal(await gap(),initialGap);
+    await capture('graphic-users-restored');
+    await page.emulateMediaType('print');
+    assert.equal(await page.$eval(activeArt,e=>getComputedStyle(e).display),'none');
+    await page.emulateMediaType('screen');
+    await page.setViewport({width:1024,height:900});
+    assert.equal(await page.$eval(activeArt,e=>getComputedStyle(e).display),'none');
+    await page.setViewport({width:1440,height:1000});
+    const originalArt=await page.$eval(activeArt+' img',img=>img.src);
+    await page.$eval(activeArt+' img',img=>{img.src+='?synthetic-image-failure';});
+    await page.waitForFunction(s=>document.querySelector(s+' img').hidden,{},activeArt);
+    assert.equal(await gap(),initialGap,'A failed local asset does not alter functional layout');
+    await page.$eval(activeArt+' img',(img,src)=>{img.src=src;img.hidden=false;},originalArt);
+    await showUsers(40);
+    await rolesShown(40);
+    record('SET-G01–G10: anchor and scope, shrink/hide/restore, print/mobile/tablet, failed image and invariant page geometry');
 
     await page.setViewport({width:390,height:844});
     await category('sites');
@@ -202,9 +273,17 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     assert.ok(dialogs.some(message=>message.includes('The site will remain inactive until you activate it.')));
     await click('All Current · 40');
     await category('alerts');
+    await page.evaluate(()=>{
+      const buttons=document.querySelectorAll('[data-settings-panel="alerts"]:not([hidden]) button');
+      [...buttons].find(button=>button.textContent.trim()==='Send Test Alert')?.scrollIntoView({block:'center'});
+    });
     await click('Send Test Alert');
+    await page.waitForFunction(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')]
+      .some(button=>button.disabled&&/Sending|Verifying delivery/.test(button.textContent)),{timeout:5000});
     await category('guards');
-    await until(()=>releaseAlert);
+    // The production handler waits two seconds before polling delivery. Wait for
+    // the intercepted request itself while the synthetic response stays pending.
+    await until(()=>releaseAlert,10000,'Synthetic Test Alert verification request did not reach the fixture');
     await category('alerts');
     assert.ok(await page.evaluate(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')].some(b=>b.disabled&&b.textContent.trim()==='Verifying delivery...')));
     releaseAlert();
@@ -431,7 +510,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
   await page.evaluate(()=>window.syntheticRender(['sites.view','guards.view'],false));
   await page.waitForFunction(()=>!document.body.textContent.includes('Users Management'));
   assert.equal(await page.$('[data-settings-category="users"], [data-settings-category="owner"]'),null);
-  await category('sites');assert.equal(await page.$('.settings-add-site'),null);
+  await category('sites');assert.equal(await page.$('.settings-add-site, [data-theme="sites"], [data-theme="owner"], [data-theme="users"]'),null);
   await category('guards');assert.equal(await page.$('[data-settings-panel="guards"] button'),null);
   await page.evaluate(()=>window.syntheticRender(undefined,true,2));await page.waitForSelector('[data-settings-category="alerts"][aria-selected="true"]');
   assert.equal(await page.$('[data-settings-category="owner"]'),null,'System Owner inside company context has no Owner Tools');

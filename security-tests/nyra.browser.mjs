@@ -39,7 +39,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
       await page.emulateTimezone('Europe/Athens');
       await page.evaluateOnNewDocument((token, menu, u, realReports) => {
         localStorage.setItem('aegis-current-user', JSON.stringify({ session_token: token, user: u })); localStorage.setItem('aegis-active-menu', menu);
-        window.__nyraPolls = new Map(); window.__nyraRooms = []; window.__nyraTones = 0;
+        window.__nyraPolls = new Map(); window.__nyraRooms = []; window.__nyraTones = 0; window.__nyraPlayback = [];
         let next = -1; const interval = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
         window.setInterval = (fn, ms, ...args) => { if (ms !== 5000 && (ms !== 4000 || realReports)) return interval(fn, ms, ...args); const id = next--; window.__nyraPolls.set(id, { ms, run: () => fn(...args) }); return id; };
         window.clearInterval = id => { if (id < 0) window.__nyraPolls.delete(id); else clear(id); };
@@ -53,7 +53,22 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
         window.clearTimeout = id => { if (id < 0) window.__nyraPolls.delete(id); else clearTimeout(id); };
         window.__nyraTick = ms => Promise.all([...window.__nyraPolls.values()].filter(p => !ms || p.ms === ms).map(p => p.run()));
         const Audio = window.AudioContext;
-        if (Audio) window.AudioContext = class extends Audio { createBufferSource() { const source = super.createBufferSource(), start = source.start.bind(source); source.start = (...a) => { window.__nyraTones++; start(...a); }; return source; } };
+        if (Audio) window.AudioContext = class extends Audio {
+          createBufferSource() {
+            const source = super.createBufferSource(), start = source.start.bind(source), stop = source.stop.bind(source);
+            const trace = { stopped: false, elapsed: null };
+            source.start = (...args) => {
+              const started = this.currentTime;
+              trace.duration = source.buffer.duration;
+              window.__nyraTones++;
+              window.__nyraPlayback.push(trace);
+              source.addEventListener('ended', () => { trace.elapsed = this.currentTime - started; }, { once: true });
+              return start(...args);
+            };
+            source.stop = (...args) => { trace.stopped = true; return stop(...args); };
+            return source;
+          }
+        };
       }, token, menu, states.get(token), realReports);
       await page.setRequestInterception(true); page.on('pageerror', e => errors.push(e.message));
       page.on('request', async r => {
@@ -81,7 +96,7 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
           if (holdNext && bearer === 'SYNTHETIC-A') { holdNext = false; await new Promise(resolve => { releaseHeld = resolve; }); }
           if (!u.permissions.includes('shift_reports.live_view') || u.access_mode === 'read_only') { status = 403; data = { status: 'error', code: 'PERMISSION_DENIED' }; }
           else if (telemetry === 'failure') { status = 503; data = { status: 'error' }; }
-          else data = telemetry === 'malformed' ? { status: 'ok', enabled: true, captures: null } : { status: 'ok', enabled: true, captures: captured };
+          else data = telemetry === 'malformed' ? { status: 'ok', enabled: true, captures: null } : { status: 'ok', enabled: telemetry !== 'disabled', captures: captured };
         } else if (url.pathname.match(/^\/shift-reports\/video\/captures\/.*\/live-access$/)) {
           const id = url.pathname.split('/')[4], c = rows.find(c => c.id === id && c.company_id === u.effective_company_id && c.recording_state === 'RECORDING' && c.connection_state === 'CONNECTED');
           if (!c || !u.permissions.includes('shift_reports.live_view') || u.access_mode === 'read_only') { status = 403; data = { status: 'error', code: 'PERMISSION_DENIED' }; }
@@ -392,13 +407,49 @@ test('NYRA: automatic opening, per-user sound, report refresh and exact authoriz
     rows = [];
     await tick(hintsUser, 5000);
     await hintsUser.waitForFunction(() => document.querySelector('.nyra-pending')?.textContent === 'Δεν υπάρχουν εκκρεμείς ενημερώσεις');
+    await hintsUser.click('.nyra-icon-button[aria-pressed="true"]');
     const soundsBefore = await hintsUser.evaluate(() => window.__nyraTones);
+    const writesBefore = calls.filter(r => r.method !== 'GET' && r.path !== '/admin/heartbeat').length;
     await hintsUser.click('.nyra-test-sound');
     await hintsUser.waitForFunction(before => window.__nyraTones > before, {}, soundsBefore);
-    checks.push('NYRA count is authoritative, controls have distinct responsive, focus and press states, sound test works, and eight SSE hints lead to one inbox request with polling fallback');
+    assert.equal(await hintsUser.$eval('.nyra-test-sound', button => button.disabled && button.getAttribute('aria-busy') === 'true'), true);
+    await tick(hintsUser, 5000);
+    telemetry = 'failure';
+    await tick(hintsUser, 5000);
+    telemetry = 'ok';
+    rows = [live(31)];
+    await tick(hintsUser, 5000);
+    await hintsUser.waitForSelector('[data-capture-id="' + uuid(31) + '"].nyra-message-live');
+    assert.equal(await hintsUser.evaluate(() => window.__nyraTones), soundsBefore + 1, 'incoming card appears before the manual tone ends without overlapping');
+    rows = [];
+    await tick(hintsUser, 5000);
+    await hintsUser.waitForFunction(index => window.__nyraPlayback[index]?.elapsed !== null, { timeout: 12000 }, soundsBefore);
+    await hintsUser.waitForSelector('.nyra-test-sound:not([disabled])');
+    const manualPlayback = await hintsUser.evaluate(index => window.__nyraPlayback[index], soundsBefore);
+    assert.equal(manualPlayback.duration, 7);
+    assert.equal(manualPlayback.stopped, false);
+    assert.ok(manualPlayback.elapsed >= 6.95 && manualPlayback.elapsed < 8, JSON.stringify(manualPlayback));
+    assert.equal(await hintsUser.evaluate(() => window.__nyraTones), soundsBefore + 1);
+    assert.equal(await hintsUser.evaluate(() => localStorage.getItem('aegis-nyra-sound:v1:91')), 'muted');
+    assert.equal(calls.filter(r => r.method !== 'GET' && r.path !== '/admin/heartbeat').length, writesBefore);
+    await hintsUser.click('.nyra-test-sound');
+    await hintsUser.waitForFunction(before => window.__nyraTones === before + 2, {}, soundsBefore);
+    telemetry = 'disabled';
+    await tick(hintsUser, 5000);
+    await hintsUser.waitForFunction(index => window.__nyraPlayback[index]?.stopped, {}, soundsBefore + 1);
+    assert.equal(await hintsUser.$eval('.nyra-test-sound', button => button.disabled), true);
+    telemetry = 'ok';
+    await tick(hintsUser, 5000);
+    await hintsUser.click('.nyra-test-sound');
+    await hintsUser.waitForFunction(before => window.__nyraTones === before + 3, {}, soundsBefore);
+    states.get('SYNTHETIC-HINTS').permissions = ['sites.view', 'shift_reports.view'];
+    await tick(hintsUser, 5000);
+    await hintsUser.waitForFunction(index => window.__nyraPlayback[index]?.stopped, {}, soundsBefore + 2);
+    await hintsUser.waitForSelector('.nyra-test-sound', { hidden: true });
+    checks.push('Eight SSE hints coalesce into one authoritative read. Native WebAudio completes the full muted test through empty polls and a 503, shows an incoming card without overlap, and stops subsequent tests on confirmed feature disablement and inbox 403');
     await a.emulateMediaType('print'); assert.equal(await a.$eval('.nyra-widget', e => getComputedStyle(e).display), 'none');
     assert.deepEqual(errors, []); assert.deepEqual(external, []);
-    const result = { checks, refreshLatencyMs, users: contexts.length, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };
+    const result = { checks, manualPlayback, refreshLatencyMs, users: contexts.length, desktopMobileViewports: 7, pageErrors: errors.length, externalRequests: external.length, providerDispatch: 0, productionMutations: 0, transportBoundary: 'synthetic SDK; existing viewer/access/lease path; native Chromium video and audio APIs', browser: await browser.version() };
     console.log(JSON.stringify(result)); if (output) fs.writeFileSync(path.join(output, 'acceptance.json'), JSON.stringify(result, null, 2));
   } finally { releaseHeld?.(); for (const context of contexts) await context.close().catch(() => {}); await browser?.close(); await server.close(); fs.rmSync(cacheDir, { recursive: true, force: true }); }
 });

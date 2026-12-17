@@ -16,7 +16,8 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   const soundKey = nyraSoundKey(session);
   const tone = useMemo(() => createNyraTone(undefined, {
     lockName: nyraSeenKey(session), wanted: readNyraSound(soundKey), persist: value => saveNyraSound(soundKey, value),
-  }), [scope, soundKey]);
+    canPlay: () => allowed && scope === nyraScope(readDashboardSession(), ready),
+  }), [scope, soundKey, allowed, ready]);
   const api = useMemo(() => apiFor(baseUrl, session, identity), [baseUrl, identity]);
   const [snapshot, setSnapshot] = useState(() => empty(scope)), [selected, setSelected] = useState(null);
   const refresh = useRef(() => {}), refreshFromHint = useRef(() => {});
@@ -24,6 +25,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   const [, recheckStorage] = useState(0);
   const current = scope === nyraScope(readDashboardSession(), ready);
   const state = current && snapshot.scope === scope ? snapshot : empty(scope);
+  const soundAvailable = allowed && current && !state.denied && (state.enabled || state.loading);
   const companyId = session?.user?.effective_company_id ?? session?.user?.company_id;
 
   useEffect(() => {
@@ -33,10 +35,10 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
   }, []);
   useEffect(() => () => tone.close(), [tone]);
   useEffect(() => {
-    if (!allowed || !current) return;
+    if (!soundAvailable) return;
     const unlock = event => {
       // The sound toggle handles its own gesture, so choosing mute cannot flush a pending tone.
-      if (!event.target?.closest?.('.nyra-icon-button[aria-pressed]')) void tone.unlock();
+      if (!event.target?.closest?.('.nyra-icon-button[aria-pressed], .nyra-test-sound')) void tone.unlock();
     };
     const preference = event => {
       if (event.key === soundKey || !event.key) tone.setPreference(readNyraSound(soundKey), false);
@@ -49,7 +51,7 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
       window.removeEventListener('keydown', unlock, true);
       window.removeEventListener('storage', preference);
     };
-  }, [tone, soundKey, allowed, current]);
+  }, [tone, soundKey, soundAvailable]);
   useEffect(() => {
     if (!allowed || !current) {
       tracker.clear(); tone.pause(); setSelected(null); setNotice(null);
@@ -103,10 +105,11 @@ export default function LiveVideoProvider({ children, baseUrl, session, ready, o
           updates=tracker.observe(after?out.captures:[...scan.values()],out.enabled,{complete:!after});
           setSnapshot({scope,...out,captures:updates.cards,cards:updates.cards,available:true,complete:!after,loading:false,error:''});
           if(updates.newLive.length)setNotice({scope,id:updates.newLive.at(-1)});
-          tone.setCalls(updates.cards.filter(c=>confirmedLive(c)&&!c.first_viewed_at).map(c=>c.id));
+          if (out.enabled) tone.setCalls(updates.cards.filter(c=>confirmedLive(c)&&!c.first_viewed_at).map(c=>c.id));
+          else tone.pause();
           if(!after){scan=new Map();break;}
         }
-        if(!out.enabled){tone.pause();setSelected(null);setNotice(null);}
+        if(!out.enabled){setSelected(null);setNotice(null);}
       } catch (error) {
         if (!isCurrent()) return;
         after = null; scan = new Map();

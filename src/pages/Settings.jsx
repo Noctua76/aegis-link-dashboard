@@ -1,5 +1,6 @@
 import {currentSites} from '../utils/siteLifecycle';
 import SettingsWorkspace from '../components/SettingsWorkspace';
+import SettingsIllustration from '../components/SettingsIllustration';
 import { useEffect, useState, useRef } from "react";
 import { useOperationalConfig } from "../hooks/useOperationalConfig";
 import OperationalSettings from "../components/OperationalSettings";
@@ -3142,6 +3143,7 @@ const cancelManualPatrol = async (item) => {
   </section>
 )}
           {isSystemOwner && (
+  <SettingsIllustration theme="owner">
   <section className="patrol-corrections-panel">
     <div className="temporary-access-heading">
       <div>
@@ -3302,6 +3304,7 @@ const cancelManualPatrol = async (item) => {
       <p className="patrol-correction-message">{patrolCorrectionMessage}</p>
     )}
   </section>
+  </SettingsIllustration>
 )}
         </>,
         alerts: <>
@@ -3629,7 +3632,9 @@ const cancelManualPatrol = async (item) => {
   )}
             </article>
           </div>}
-          <OperationalSettings configState={operationalConfigState} section="notifications" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+          <SettingsIllustration theme="alerts">
+            <OperationalSettings configState={operationalConfigState} section="notifications" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
+          </SettingsIllustration>
         </>,
         sites: (hasPermission("sites.view") || hasPermission("sites.manage")) && <>
           {hasPermission("sites.view") && <article className="settings-card">
@@ -3921,7 +3926,8 @@ const cancelManualPatrol = async (item) => {
   </div>
 </dialog>
           </article>}
-          {hasPermission("sites.manage") && <article className="settings-card settings-add-site">
+          {hasPermission("sites.manage") && <SettingsIllustration theme="sites">
+          <article className="settings-card settings-add-site">
   <h3>Add Site</h3>
 
   <label className="settings-field">
@@ -3974,7 +3980,8 @@ const cancelManualPatrol = async (item) => {
 </label>
 
   <button type="button" className="settings-workspace-primary" onClick={addSite}>Add Site</button>
-  </article>}
+  </article>
+          </SettingsIllustration>}
         </>,
         guards: <>
           {(hasPermission("guards.view") || hasPermission("guards.manage")) && <div className="settings-card">
@@ -4052,6 +4059,7 @@ const cancelManualPatrol = async (item) => {
   ))}
 </div>
 </div>}
+          <SettingsIllustration theme="guards">
           <div className="settings-card">
           <div className="settings-section-heading">
             <h3>Guard Sessions</h3><span className="settings-workspace-chip">Read-only</span>
@@ -4072,6 +4080,7 @@ const cancelManualPatrol = async (item) => {
             <strong>Enabled</strong>
           </div>
         </div>
+          </SettingsIllustration>
         </>,
         users: (hasPermission("users.view") || canViewRoles) && <>
           {hasPermission("users.view") && (
@@ -4168,6 +4177,7 @@ const cancelManualPatrol = async (item) => {
 </div>
   )}
           {hasPermission("roles.view") && !storedCurrentUser?.user?.tenant_context_active && (
+    <SettingsIllustration theme="users">
     <div className="settings-card role-management-card">
       <div className="role-management-header">
         <div>
@@ -4199,9 +4209,11 @@ const cancelManualPatrol = async (item) => {
         ))}
       </div>
     </div>
+    </SettingsIllustration>
   )}
         </>,
         system: <>
+          <SettingsIllustration theme="system">
           <div className="settings-card settings-integrations-card">
   <div className="settings-section-heading"><h3>System Integrations</h3>
     <button type="button" className="secondary-button" onClick={() => setShowIntegrationsModal(true)}>View Details</button>
@@ -4212,6 +4224,7 @@ const cancelManualPatrol = async (item) => {
     ))}
   </div>
 </div>
+          </SettingsIllustration>
           <div className="settings-workspace-stack">
             <OperationalSettings configState={operationalConfigState} section="rules" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
             <OperationalSettings configState={operationalConfigState} section="ai" session={{ ...storedCurrentUser, operationalStatus: systemStatus }} canReadTelemetry={hasPermission("system_status.tenant")} />
