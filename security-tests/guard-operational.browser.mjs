@@ -1,3 +1,4 @@
+import {fixturePage, makeIncident} from './live-incidents-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -85,10 +86,15 @@ localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegi
      const state=focusMode;
      if(state==='hold')await new Promise(resolve=>{releaseFocus=resolve;});
      if(state==='hold'||state==='error'){status=503;data={status:'error'};}
-     else data.focused_incident={id,incident:state==='missing'?null:{
-       incidentDbId:state==='wrong' ? 901 : 900,incidentId:'SYN-900',site:'North Gate',guard:'Demo Guard Alpha',status:state,triggerTime:started,
-     }};
-   }
+     else {
+       const record = makeIncident(state==='wrong'?901:900,state==='wrong'?'active':state,
+         {id:1,name:'North Gate'},{triggered_at:started});
+       data.workspace=fixturePage(url,[],[],2,state==='missing'?null:record);
+     }
+   } else if (url.searchParams.has('workspace')) data.workspace=fixturePage(url,[]);
+ }
+ else if(url.pathname==='/incidents/history'){
+   data={status:'ok',history:fixturePage(url,[],[],2,makeIncident(900,'resolved',{id:1,name:'North Gate'}))};
  }
  else if(url.pathname==='/guards/operational/history') {data={status:'ok',items:[history()],next_cursor:null};if(historyMode==='denied'){status=403;data={status:'error'}}if(historyMode==='error'){status=503;data={status:'error'}}}
  else if(url.pathname.endsWith('/acknowledge')) {ack=true;data={status:'ok',action:{id:3}};assert.ok(JSON.parse(r.postData()).request_id);}
@@ -200,14 +206,14 @@ localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegi
  await click('View History');await page.waitForSelector('.guard-history-entry');await snap('view-history');
  await click('Close');
  severity='critical';await tick();await tab('critical');await card('critical');
- const focusBanner = '.guard-history-actions [role="status"]';
+ const focusBanner = '.li-detail [role="status"]';
  const focusedTick = ()=>page.evaluate(()=>window.syntheticIncidentTick());
  const noGlobalEmpty = async()=>assert.equal(await page.$('.empty-incident-state'),null);
  focusMode='hold';
  await click('Live Incident #900');
  await page.waitForFunction(selector=>document.querySelector(selector)?.textContent==='Loading incident…',{},focusBanner);
  await noGlobalEmpty();
- await page.waitForFunction(()=>document.querySelector('.live-incident-filters'));
+ await page.waitForFunction(()=>document.querySelector('.li-tabs'));
  const focusDeadline=Date.now()+5000;
  while(!releaseFocus&&Date.now()<focusDeadline)await new Promise(resolve=>setTimeout(resolve,10));
  assert.ok(releaseFocus,'the focused poll reached the held test response');
@@ -219,17 +225,18 @@ localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegi
    const received=page.waitForResponse(response=>response.url().includes('focused_incident_id=900'));
    await focusedTick();await received;await page.waitForNetworkIdle({idleTime:30,timeout:5000});
    await noGlobalEmpty();
-   assert.equal(await page.$('.active-alert-panel,.incident-detail-card.in-progress'),null);
+   assert.equal(await page.$('.li-detail[data-status="active"],.li-detail[data-status="in_progress"]'),null);
  }
- focusMode='active';await focusedTick();await page.waitForSelector('.active-alert-panel');
- assert.match(await page.$eval('.active-alert-panel',e=>e.textContent),/North Gate/i);
- focusMode='in_progress';await focusedTick();await page.waitForSelector('.incident-detail-card.in-progress');
- assert.match(await page.$eval('.incident-detail-card.in-progress',e=>e.textContent),/North Gate.*SYN-900/s);
+ focusMode='active';await focusedTick();await page.waitForSelector('.li-tabs button:nth-child(2)[aria-pressed="true"]');await page.waitForSelector('.li-detail[data-status="active"]');
+ assert.match(await page.$eval('.li-detail[data-status="active"]',e=>e.textContent),/North Gate/i);
+ focusMode='in_progress';await focusedTick();await page.waitForSelector('.li-tabs button:nth-child(3)[aria-pressed="true"]');await page.waitForSelector('.li-detail[data-status="in_progress"]');
+ assert.match(await page.$eval('.li-detail[data-status="in_progress"]',e=>e.textContent),/North Gate.*SYN-900/s);
  focusMode='resolved';await focusedTick();
- await page.waitForFunction(selector=>document.querySelector(selector)?.textContent==='Incident #900 has been resolved.',{},focusBanner);
+ await page.waitForSelector('.li-tabs button:nth-child(4)[aria-pressed="true"]');await page.waitForSelector('.li-detail[data-status="resolved"]');
+ assert.match(await page.$eval('.li-detail-head',e=>e.textContent),/SYN-900/);
  await noGlobalEmpty();
- assert.equal(await page.$('.active-alert-panel,.incident-detail-card.in-progress'),null);
- assert.ok(calls.some(c=>c.path==='/incidents/site-monitoring'&&c.query==='?focused_incident_id=900'));
+ assert.equal(await page.$('.li-detail[data-status="active"],.li-detail[data-status="in_progress"]'),null);
+ assert.ok(calls.some(c=>c.path==='/incidents/site-monitoring'&&new URLSearchParams(c.query).get('focused_incident_id')==='900'));
  assert.ok(calls.every(c=>!c.path.startsWith(workspace+'/incidents/')));
  const dashboardLink=await page.evaluateHandle(()=>Array.from(document.querySelectorAll('.sidebar-item')).find(e=>e.textContent.trim()==='Dashboard'));
  await dashboardLink.click();await page.waitForSelector('#guard-ops-tab-duty');

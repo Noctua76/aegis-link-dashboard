@@ -1,26 +1,25 @@
 import {currentSites,excludeArchivedOperational} from './utils/siteLifecycle';
 import PageHeader from './components/PageHeader';
 import DashboardFooter from './components/DashboardFooter';
-import {hasVerifiedWorkspaceContext} from './utils/workspaceIdentity';
+import {hasVerifiedWorkspaceContext, workspaceIdentityLabel} from './utils/workspaceIdentity';
 import IncidentAttentionBadge from './components/IncidentAttentionBadge';
-import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttentionTone, incidentAttentionDescription } from './utils/incidentAttention.js';
+import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttentionTone, incidentAttentionDescription, normalizeOpenIncidentCounts } from './utils/incidentAttention.js';
 import GuardQuestionnaireResponses from './components/GuardQuestionnaireResponses';
 import Patrols from "./pages/Patrols";
 import ShiftReports from "./pages/ShiftReports";
+import LiveIncidents from "./pages/LiveIncidents";
+import { defaultIncidentQuery, workspaceSearch, validIncidentPage } from "./utils/liveIncidents";
 import LiveVideoProvider from './components/nyra/LiveVideoProvider';
 import { nyraScope } from './components/nyra/nyraLive.js';
 import { scopedReportRequest, startReportRefresh } from './utils/shiftReportRefresh.js';
 import { APP_VERSION, APP_BUILD } from "./config/version";
 import aegisLogo from "./assets/aegis-logo.png";
-import reportLogoDataUrl from "./assets/aegis-logo.png?inline";
-import { createIncidentReportHtml } from "./utils/incidentReportHtml.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 import DashboardOverview from "./components/DashboardOverview";
 import { useDashboardOverview } from "./hooks/useDashboardOverview";
 import GuardsOperations from "./components/GuardsOperations";
 import { operationalView, normalizeOperationalSnapshot, retainOperationalSnapshot } from "./utils/guardOperational";
-import IncidentCard from "./components/IncidentCard";
 import Guards from "./pages/Guards";
 import Sites from "./pages/Sites";
 import EventLogs from "./pages/EventLogs";
@@ -323,8 +322,9 @@ const [readOnlyNotice, setReadOnlyNotice] =
       );
     }
 
-    const overviewRequest = init.signal && ["/dashboard/metrics", "/sites"].includes(requestPath);
-    const requestScope = overviewRequest ? nyraScope(readDashboardSession()) : null;
+    const scopedRequest = init.signal && (requestPath?.startsWith("/incidents/") ||
+      ["/dashboard/metrics", "/sites", "/event-logs"].includes(requestPath));
+    const requestScope = scopedRequest ? nyraScope(readDashboardSession()) : null;
     const response = await originalFetch.call(
       window,
       input,
@@ -340,7 +340,7 @@ const [readOnlyNotice, setReadOnlyNotice] =
     .json()
     .catch(() => null);
 
-  if (overviewRequest && (init.signal.aborted || requestScope !== nyraScope(readDashboardSession()))) {
+  if (scopedRequest && (init.signal.aborted || requestScope !== nyraScope(readDashboardSession()))) {
     return response;
   }
 
@@ -476,48 +476,6 @@ const [isLoggingIn, setIsLoggingIn] = useState(false);
 const [showLoginPassword, setShowLoginPassword] = useState(false);
 const [showNewPassword, setShowNewPassword] = useState(false);
 const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-const [recentAlerts, setRecentAlerts] = useState([]);
-const [recentAlertsCheckedAt, setRecentAlertsCheckedAt] = useState(null);
-
-useEffect(() => {
-  if (!currentUser || !pollingCapabilities.auditLogs) {
-    setRecentAlerts([]);
-    return undefined;
-  }
-  const loadRecentAlerts = async () => {
-    try {
-const sessionToken = getDashboardSessionToken(currentUser);
-
-const response = await fetch(
-  `${API_BASE_URL}/event-logs`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-
-      const data = await response.json();
-
-      if (data.status === "ok") {
-  setRecentAlerts(data.logs);
-  setRecentAlertsCheckedAt(new Date());
-}
-    } catch (err) {
-      console.error("Recent alert activity error:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-    };
-
-loadRecentAlerts();
-
-const interval = setInterval(() => {
-  loadRecentAlerts();
-}, 5000);
-
-return () => clearInterval(interval);
-}, [currentUser, authorizationReady]);
-
-  
 const handleLogin = async (event) => {
   event.preventDefault();
   setLoginError("");
@@ -805,7 +763,23 @@ const handleLogout = async () => {
 });
 const sidebarMenuRef = useRef(null);
 const [incidentAttentionState, setIncidentAttentionState] = useState(null);
-const incidentAttentionIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id ?? currentUser?.user?.company_id, currentUser?.user?.tenant_context_company_id, authorizationReady, pollingCapabilities.incidents, currentUser?.user?.permissions]);
+const incidentScope = nyraScope(currentUser, authorizationReady && !tenantContextBusy);
+const incidentAttentionIdentity = incidentScope;
+const [incidentRequest, setIncidentRequest] = useState(null);
+const incidentQuery = incidentRequest?.scope === incidentScope ? incidentRequest.query : defaultIncidentQuery;
+const [incidentFeedState, setIncidentFeedState] = useState(null);
+const [incidentAccessRevision, setIncidentAccessRevision] = useState(0);
+const incidentDraftsRef = useRef(null);
+const incidentWorkspaceKey = `${incidentScope}:${incidentAccessRevision}`;
+if (incidentDraftsRef.current?.key !== incidentWorkspaceKey) {
+  incidentDraftsRef.current = {key: incidentWorkspaceKey, entries: {}};
+}
+const incidentFeed = incidentFeedState?.scope === incidentScope ? incidentFeedState : null;
+const updateIncidentQuery = query => setIncidentRequest({scope: incidentScope, query});
+const incidentRequestRef = useRef(null);
+const incidentSearch = activeMenu === 'Live Incidents' ? workspaceSearch(incidentQuery) : '';
+incidentRequestRef.current = {scope: incidentScope, search: incidentSearch};
+const refreshSiteMonitoring = useRef(null);
 const incidentAttention = pollingCapabilities.incidents && incidentAttentionState?.identity === incidentAttentionIdentity
   ? incidentAttentionState.value : emptyIncidentAttention();
 const incidentAttentionClass = incidentAttentionTone(incidentAttention);
@@ -829,35 +803,13 @@ const canManageGuardOperations = hasPermission('guards.manage') && !isReadOnlyAc
   const setUnreadShiftReports = useCallback(value => setUnreadShiftReportState({ scope: shiftReportScope, value }), [shiftReportScope]);
   const [shiftReportRequest, setShiftReportRequest] = useState(null);
   const reportRequestHandled = useCallback(request => setShiftReportRequest(current => current === request ? null : current), []);
-  const [incidentFilter, setIncidentFilter] = useState("All");
-  const [focusedIncident, setFocusedIncident] = useState(null);
-  const [focusedIncidentSnapshot, setFocusedIncidentSnapshot] = useState(null);
-  const focusedIncidentRef = useRef(focusedIncident);
-  focusedIncidentRef.current = focusedIncident;
-  const refreshSiteMonitoring = useRef(null);
   const [patrolInvestigation, setPatrolInvestigation] = useState(null);
-  useEffect(()=>{
-    if(activeMenu!=='Live Incidents')setFocusedIncident(null);
-    if(activeMenu!=='Patrols')setPatrolInvestigation(null);
-  },[activeMenu]);
-  const [resolutionState, setResolutionState] = useState(null);
-  const resolutionScope = shiftReportScope;
-  const incidentResolutions = resolutionState?.scope === resolutionScope ? resolutionState.entries : {};
-  const resolutionScopeRef = useRef(resolutionScope);
-  resolutionScopeRef.current = resolutionScope;
-  const pendingResolutions = useRef(new Map());
+  useEffect(() => {
+    if (activeMenu !== 'Live Incidents') setIncidentRequest(null);
+    if (activeMenu !== 'Patrols') setPatrolInvestigation(null);
+  }, [activeMenu]);
   const canResolveIncident = hasPermission("incidents.manage") && !isReadOnlyAccess && !isTenantReadOnly &&
     !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
-  useEffect(() => {
-    setResolutionState(null);
-    const pending = pendingResolutions.current;
-    return () => {
-      pending.forEach(controller => controller.abort());
-      pending.clear();
-    };
-  }, [resolutionScope]);
-  const [guardQuestionnaireResponses, setGuardQuestionnaireResponses] = useState({});
-  const [guardQuestionnaireReadState, setGuardQuestionnaireReadState] = useState({});
 const menuItems = authorizationReady
   ? getPermittedDashboardMenus(currentUser?.user)
   : [];
@@ -866,8 +818,7 @@ const canRenderMenu = (menu) =>
 
 const openOperationalIncident = id => {
   if (!canRenderMenu('Live Incidents') || !pollingCapabilities.guards) return;
-  setFocusedIncident({id:String(id),identity:guardDutyIdentity});
-  setIncidentFilter('Active');
+  updateIncidentQuery({...defaultIncidentQuery, focus: String(id), direct: true});
   setActiveMenu('Live Incidents');
 };
 
@@ -1057,20 +1008,8 @@ const response = await fetch(
   const interval = setInterval(fetchActiveGuards, 10000);
   return () => { disposed = true; clearInterval(interval); requests.forEach(controller => controller.abort()); };
 }, [activeMenu, currentUser, authorizationReady, guardDutyIdentity, pollingCapabilities.guards, reviewRead]);
-const [dashboardIncidents, setDashboardIncidents] = useState([]);
 const [systemStatus, setSystemStatus] = useState(null);
-const [resolvedIncidents, setResolvedIncidents] = useState([]);
-const [reportPreviewHtml, setReportPreviewHtml] = useState(null);
-const reportIdentityRef = useRef(null);
 const reportIdentity = JSON.stringify([getDashboardSessionToken(currentUser), currentUser?.user?.effective_company_id, currentUser?.user?.tenant_context_company_id]);
-reportIdentityRef.current = reportIdentity;
-
-useEffect(() => { setReportPreviewHtml(null); setGuardQuestionnaireResponses({}); setGuardQuestionnaireReadState({}); }, [reportIdentity]);
-
-const [resolvedFilters, setResolvedFilters] = useState({
-  date: "",
-  site: "",
-});
 
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.dashboard) return undefined;
@@ -1116,70 +1055,51 @@ const res = await fetch(
 }, [currentUser, authorizationReady]);
 
 useEffect(() => {
-  if (!currentUser || !pollingCapabilities.incidents) return undefined;
-  const loadResolvedIncidents = async () => {
-    try {
-      const sessionToken = getSessionToken();
-
-if (!sessionToken) return;
-
-const response = await fetch(
-  `${API_BASE_URL}/incidents/resolved`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-      const data = await response.json();
-
-      if (data.status === "ok") {
-        setResolvedIncidents(data.incidents || []);
-      }
-    } catch (err) {
-      console.error("Failed loading resolved incidents:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-  };
-
-  loadResolvedIncidents();
-
-  const interval = setInterval(loadResolvedIncidents, 15000);
-
-  return () => clearInterval(interval);
-}, [currentUser, authorizationReady]);
-
-useEffect(() => {
-  if (!currentUser || !pollingCapabilities.incidents) return undefined;
+  const token = getDashboardSessionToken(currentUser);
+  if (!token || !pollingCapabilities.incidents || tenantContextBusy) return undefined;
   const url = `${API_BASE_URL}/incidents/site-monitoring`;
-  const attentionTracker = createIncidentAttentionTracker({
-    url,
-    headers: { Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}` },
-    onChange: value => setIncidentAttentionState({ identity: incidentAttentionIdentity, value }),
-    onMonitoring: cards => setDashboardIncidents(currentSites(cards)),
+  let denied = false;
+  const tracker = createIncidentAttentionTracker({
+    url, headers: {Authorization: `Bearer ${token}`},
+    onChange: value => setIncidentAttentionState({identity: incidentAttentionIdentity, value}),
   });
-  const loadSiteMonitoring = () => {
-    const selection = focusedIncidentRef.current;
-    if (selection?.identity !== guardDutyIdentityRef.current) return attentionTracker.refresh();
-    return attentionTracker.refresh(`${url}?focused_incident_id=${encodeURIComponent(selection.id)}`, data => {
-      if (focusedIncidentRef.current !== selection || guardDutyIdentityRef.current !== selection.identity) return;
-      const result = data?.focused_incident;
-      const incident = data?.status === 'ok' && result?.id === selection.id && String(result.incident?.incidentDbId) === selection.id
-        && ['active','in_progress','resolved'].includes(result.incident.status) ? result.incident : null;
-      setFocusedIncidentSnapshot({selection,incident});
-    });
+  const loadSiteMonitoring = (replace = false) => {
+    const {scope, search} = incidentRequestRef.current;
+    if (scope !== incidentAttentionIdentity) return;
+    return tracker.refresh(url + search, data => {
+      if (!data || incidentRequestRef.current.scope !== scope || incidentRequestRef.current.search !== search) return;
+      if (!search) { denied = false; return; }
+      normalizeOpenIncidentCounts(data.open_incident_counts);
+      if (data.status !== 'ok' || !validIncidentPage(data.workspace) ||
+          !data.workspace.site_counts) throw new Error('Invalid workspace');
+      denied = false;
+      setIncidentFeedState({scope, search, data: data.workspace, freshness: 'current'});
+    }, {replace, onFailure: revoked => {
+      if (incidentRequestRef.current.scope !== scope || incidentRequestRef.current.search !== search) return;
+      if (revoked) {
+        setIncidentFeedState({scope, search, data: null, freshness: 'unavailable', denied: true});
+        if (!denied) {
+          incidentDraftsRef.current.revoked = true;
+          setIncidentAccessRevision(value => value + 1);
+          setIncidentRequest(null);
+        }
+        denied = true;
+      } else {
+        setIncidentFeedState(previous => {
+          const retained = previous?.scope === scope && previous?.search === search ? previous.data : null;
+          return {scope, search, data: retained, freshness: retained ? 'stale' : 'unavailable', denied};
+        });
+      }
+    }});
   };
   refreshSiteMonitoring.current = loadSiteMonitoring;
-
-  loadSiteMonitoring();
-
   const interval = setInterval(loadSiteMonitoring, 5000);
-
-  return () => { clearInterval(interval); attentionTracker.dispose(); refreshSiteMonitoring.current = null; };
-}, [currentUser, authorizationReady, incidentAttentionIdentity]);
+  return () => { clearInterval(interval); tracker.dispose(); refreshSiteMonitoring.current = null; };
+}, [incidentAttentionIdentity, pollingCapabilities.incidents, tenantContextBusy]);
 
 useEffect(() => {
-  if (focusedIncident) refreshSiteMonitoring.current?.();
-}, [focusedIncident]);
+  refreshSiteMonitoring.current?.();
+}, [incidentAttentionIdentity, incidentSearch, pollingCapabilities.incidents, tenantContextBusy]);
 
 useEffect(() => {
   if (!currentUser || !pollingCapabilities.systemStatus) {
@@ -1244,47 +1164,6 @@ useEffect(() => {
 };
 
 }, [currentUser, authorizationReady]);
-  const visibleIncidents = dashboardIncidents.filter(incident =>
-    incidentResolutions[incident.incidentDbId]?.status !== "confirmed");
-  const monitoredIncidentIds = new Set(visibleIncidents.map(incident => String(incident.incidentDbId)));
-  // Keep investigations with an outstanding submission visible even when polling omits their cards.
-  for (const { incident } of Object.values(incidentResolutions)) {
-    if (incident && !monitoredIncidentIds.has(String(incident.incidentDbId))) visibleIncidents.push(incident);
-  }
-  const incidentFocus = focusedIncident?.identity === guardDutyIdentity && activeMenu === 'Live Incidents' ? focusedIncident : null;
-  const focusedRead = focusedIncidentSnapshot?.selection === incidentFocus ? focusedIncidentSnapshot : null;
-  const focusResolved = incidentFocus && (focusedRead?.incident?.status === 'resolved' ||
-    ['confirmed','conflict'].includes(incidentResolutions[incidentFocus.id]?.status));
-  const focusedLiveIncident = !focusResolved ? focusedRead?.incident : null;
-  const incidentDisplayFilter = !incidentFocus ? incidentFilter : focusResolved ? 'Resolved'
-    : focusedLiveIncident ? (focusedLiveIncident.status==='in_progress'?'In Progress':'Active') : null;
-  const filteredIncidents = incidentFocus
-  ? focusedLiveIncident?[focusedLiveIncident]:[]
-  :  incidentFilter === "All"
-    ? visibleIncidents
-    : incidentFilter === "Normal"
-    ? visibleIncidents.sort((a, b) => {
-        const priority = {
-          active: 1,
-          in_progress: 2,
-          normal: 3,
-          resolved: 4,
-        };
-
-        return (
-          (priority[a.status] || 99) -
-          (priority[b.status] || 99)
-        );
-      })
-    : visibleIncidents.filter(
-        (incident) =>
-          incident.status?.toLowerCase() ===
-          incidentFilter.toLowerCase().replace(" ", "_")
-      );
-
-const hasActiveIncident = incidentAttention.counts?.active > 0;
-const hasInProgressIncident = incidentAttention.counts?.inProgress > 0;
-
 const formatTimelineTime = (value) => {
   if (!value) return "-";
 
@@ -1485,272 +1364,6 @@ if (menuItems.length === 0) {
   );
 }
   
-const getFlowStatusClass = (status) => {
-  const value = status?.toLowerCase();
-
-  if (
-    value === "received" ||
-    value === "sending" ||
-    value === "dialing" ||
-    value === "processing" ||
-    value === "pending"
-  ) {
-    return "flow-active";
-  }
-
-  if (
-  value === "completed" ||
-  value === "delivered" ||
-  value === "sent"
-)
-{
-  return "flow-completed";
-}
-
-  if (value === "failed") {
-    return "flow-failed";
-  }
-
-  return "flow-ready";
-};
-
-const updateIncidentResolution = (id, update) => {
-  setResolutionState(previous => {
-    const entries = previous?.scope === resolutionScope ? previous.entries : {};
-    return { scope: resolutionScope, entries: { ...entries, [id]: update(entries[id] || {}) } };
-  });
-};
-
-const updateResolutionForm = (id, field, value) =>
-  updateIncidentResolution(id, entry => ({ ...entry, form: { ...entry.form, [field]: value } }));
-
-const loadGuardNotesForIncident = async (incidentDbId) => {
-  if (!incidentDbId) return;
-  const requestIdentity = reportIdentityRef.current;
-  setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "loading", identity: requestIdentity}}));
-
-  try {
-    const response = await fetch(
-  `${API_BASE_URL}/incidents/${incidentDbId}/guard-responses`,
-  {
-    headers: {
-      Authorization: `Bearer ${getDashboardSessionToken(currentUser) || ""}`,
-    },
-  }
-);
-
-    const data = await response.json();
-
-    if (requestIdentity !== reportIdentityRef.current) return;
-    if (!response.ok || data.status !== "ok" || !Array.isArray(data.responses)) throw new Error("QUESTIONNAIRE_READ_UNAVAILABLE");
-    setGuardQuestionnaireResponses(previous => ({...previous, [incidentDbId]: data.responses}));
-    setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "loaded", identity: requestIdentity}}));
-  } catch (err) {
-    if (requestIdentity !== reportIdentityRef.current) return;
-    setGuardQuestionnaireReadState(previous => ({...previous, [incidentDbId]: {status: "error", identity: requestIdentity}}));
-    console.error("GUARD_QUESTIONNAIRE_READ_FAILED");
-  }
-};
-
-const handleDownloadIncidentReport = async (incident) => {
-  try {
-    const sessionToken = getSessionToken();
-
-    if (!sessionToken) {
-      throw new Error("Authentication session is missing");
-    }
-
-    const response = await fetch(
-      `${API_BASE_URL}/incidents/${incident.id}/report/pdf`,
-      {
-        headers: {
-          Authorization: `Bearer ${sessionToken}`,
-        },
-      }
-    );
-
-    if (!response.ok) {
-      throw new Error("PDF download failed");
-    }
-
-    const blob = await response.blob();
-    const downloadUrl = window.URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-    link.href = downloadUrl;
-    link.download = `${incident.incident_ref || "incident-report"}.pdf`;
-
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-
-    window.URL.revokeObjectURL(downloadUrl);
-  } catch (err) {
-    console.error("Incident PDF download failed:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    alert("Failed to download PDF");
-  }
-};
-
-const handlePreviewIncidentReport = async (incident) => {
-  const reportIdentity = reportIdentityRef.current;
-  try {
-    const sessionToken = getSessionToken();
-
-if (!sessionToken) {
-  throw new Error("Authentication session is missing");
-}
-
-const response = await fetch(
-  `${API_BASE_URL}/incidents/${incident.id}/report`,
-  {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }
-);
-
-    const data = await response.json();
-
-    if (data.status !== "ok") {
-      throw new Error("Report generation failed");
-    }
-
-    
-    const reportHtml = createIncidentReportHtml(data, currentUser, reportLogoDataUrl);
-    if (reportIdentity !== reportIdentityRef.current) return;
-
-    setReportPreviewHtml(reportHtml);
-
-  } catch (err) {
-    console.error("DASHBOARD_SRC_APP_JSX_DIAG_002", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-
-    alert("Failed to generate report");
-  }
-};
-const handleResolveIncident = async (incident) => {
-  const id = incident.incidentDbId;
-  const entry = incidentResolutions[id];
-  const pending = pendingResolutions.current;
-  const isCurrent = () => resolutionScope === resolutionScopeRef.current &&
-    resolutionScope === nyraScope(readDashboardSession(), authorizationReady);
-  if (!id || !canResolveIncident || !isCurrent() || pending.has(id) ||
-      ["confirmed", "conflict"].includes(entry?.status)) return;
-
-  const form = entry?.form || {};
-  const request = new AbortController();
-  pending.set(id, request);
-  updateIncidentResolution(id, previous => ({ ...previous, incident, status: "pending", error: "" }));
-  const deadline = setTimeout(() => request.abort(), 15000);
-
-  try {
-    const response = await fetch(`${API_BASE_URL}/incidents/${id}/resolve`, {
-      method: "POST",
-      signal: request.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${getDashboardSessionToken(currentUser)}`,
-      },
-      body: JSON.stringify({
-        supervisor_notified: true,
-        supervisor_name: form.supervisor_name ?? currentUser?.user?.username ?? currentUser?.username ?? "",
-        supervisor_notes: form.supervisor_notes || "",
-        guard_contacted: true,
-        guard_contacted_name: form.guard_contacted_name ?? incident.guard ?? "",
-        guard_notes: form.guard_notes || "",
-        residence_contacted: true,
-        residence_contacted_name: form.residence_contacted_name ?? incident.site ?? "",
-        residence_notes: form.residence_notes || "",
-        admin_notes: form.admin_notes || "",
-      }),
-    });
-    const data = await response.json().catch(() => null);
-    if (!isCurrent()) return;
-
-    if (response.ok && data?.status === "ok" && data.message === "Incident resolved" &&
-        (data.incident_id === undefined || String(data.incident_id) === String(id))) {
-      updateIncidentResolution(id, () => ({ status: "confirmed" }));
-      return;
-    }
-
-    if (response.status === 409 && data?.code === "INCIDENT_ALREADY_RESOLVED" && String(data.incident_id) === String(id)) {
-      updateIncidentResolution(id, previous => ({ ...previous, status: "conflict",
-        error: "This incident has already been resolved. Your changes were not applied." }));
-      return;
-    }
-
-    const error = response.status === 403 ? "You are not authorized to resolve this incident. Your draft is still here."
-      : response.status === 404 ? "This incident is unavailable. Your draft is still here."
-      : "Resolution could not be confirmed. Your draft is still here. Try again.";
-    updateIncidentResolution(id, previous => ({ ...previous, status: "failed", error }));
-  } catch {
-    if (isCurrent()) updateIncidentResolution(id, previous => ({ ...previous, status: "failed",
-      error: "Resolution could not be confirmed. Your draft is still here. Try again." }));
-  } finally {
-    clearTimeout(deadline);
-    if (pending.get(id) === request) pending.delete(id);
-  }
-};
-
-const gpsAccuracyLabel = (accuracy) => {
-  const value = Number(accuracy);
-
-  if (!Number.isFinite(value)) return "Unknown";
-  if (value <= 20) return "Excellent";
-  if (value <= 50) return "Good";
-  if (value <= 100) return "Fair";
-  return "Poor";
-};
-
-const renderIncidentLocation = (incident) => {
-  if (!incident?.incidentLatitude || !incident?.incidentLongitude) {
-    return null;
-  }
-
-  const address =
-    incident.incidentAddress ||
-    `${incident.incidentLatitude}, ${incident.incidentLongitude}`;
-
-  return (
-    <div className="incident-location-box">
-      <h4>📍 Incident Location</h4>
-
-      <p><strong>Address:</strong> {address}</p>
-
-      <p>
-        <strong>Accuracy:</strong>{" "}
-        {incident.incidentAccuracy
-          ? `${incident.incidentAccuracy}m · ${gpsAccuracyLabel(incident.incidentAccuracy)}`
-          : "-"}
-      </p>
-
-      <p>
-        <strong>Battery:</strong>{" "}
-        {incident.incidentBatteryLevel !== null &&
-        incident.incidentBatteryLevel !== undefined
-          ? `${incident.incidentBatteryLevel}%`
-          : "-"}
-      </p>
-
-      <p>
-        <strong>Snapshot Time:</strong>{" "}
-        {formatDateTime(incident.incidentLocationTimestamp)}
-      </p>
-
-      <button
-        type="button"
-        onClick={() =>
-          window.open(
-            `https://www.google.com/maps?q=${incident.incidentLatitude},${incident.incidentLongitude}`,
-            "_blank"
-          )
-        }
-      >
-        Open Map
-      </button>
-    </div>
-  );
-};
-
   return (
     <LiveVideoProvider baseUrl={API_BASE_URL} session={currentUser} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)}
       onOpenReport={id => {
@@ -2176,410 +1789,23 @@ const renderIncidentLocation = (incident) => {
 </section>
     </>
 )}
-        {activeMenu === "Live Incidents" && canRenderMenu("Live Incidents") && (
-  <>
-    <PageHeader title="Live Incidents" subtitle="Real-time incident monitoring across all active sites" />
-
-    <section className="live-incident-filters">
-     {["All", "Normal", "Active", "In Progress", "Resolved"].map((filter) => (
-  <button
-    key={filter}
-    className={`filter-button ${
-  incidentDisplayFilter === filter ? "active-filter" : ""
-} ${
-  filter === "Active" && hasActiveIncident ? "active-alert-button" : filter === "In Progress" && hasInProgressIncident ? "progress-alert-button" : ""
-}`}
-    aria-pressed={incidentDisplayFilter === filter}
-    onClick={() => {setFocusedIncident(null);setIncidentFilter(filter);}}
-  >
-    {filter}
-    {(filter === "Active" || filter === "In Progress") && <IncidentAttentionBadge attention={incidentAttention} count={filter === "Active" ? incidentAttention.counts?.active : incidentAttention.counts?.inProgress} />}
-  </button>
-))}
-    </section>
-
-    {incidentFocus && <div className="guard-history-actions">
-      <p role="status">{focusResolved ? `Incident #${incidentFocus.id} has been resolved.` : !focusedRead ? 'Loading incident…' :
-        focusedLiveIncident ? `Incident #${incidentFocus.id}` : `Unable to confirm the status of incident #${incidentFocus.id}.`}</p>
-      {incidentResolutions[incidentFocus.id]?.status==='conflict' &&
-        <p className="incident-resolution-error" role="alert">{incidentResolutions[incidentFocus.id].error}</p>}
-      <button className="guard-operational-button" onClick={()=>{setFocusedIncident(null);setIncidentFilter('All');}}>Show all incidents</button>
-    </div>}
-    {incidentFilter === "Resolved" && (
-  <section className="resolved-filters">
-    <input
-      type="date"
-      value={resolvedFilters.date}
-      onChange={(e) =>
-        setResolvedFilters({
-          ...resolvedFilters,
-          date: e.target.value,
-        })
-      }
-    />
-
-    <select
-  value={resolvedFilters.site}
-  onChange={(e) =>
-    setResolvedFilters({
-      ...resolvedFilters,
-      site: e.target.value,
-    })
-  }
->
-  <option value="">All Sites</option>
-
-  {[...new Set(resolvedIncidents.map((incident) => incident.site_name))]
-    .filter(Boolean)
-    .map((siteName) => (
-      <option key={siteName} value={siteName}>
-        {siteName}
-      </option>
-    ))}
-</select>
-
-    <button
-      type="button"
-      onClick={() =>
-        setResolvedFilters({
-          date: "",
-          site: "",
-        })
-      }
-    >
-      Clear Filters
-    </button>
-  </section>
-)}
-
-    {(!incidentFocus || focusedLiveIncident) && <section style={{ display: "grid", gap: "16px" }}>
-  {incidentDisplayFilter === "Active"
-  ? filteredIncidents.length === 0 ? (
-      <div className="empty-incident-state">
-        <img src={aegisLogo} alt="Aegis Link" />
-        <h2>No Active Alert</h2>
-        <p>All monitored sites are operating normally.</p>
-      </div>
-    ) : filteredIncidents.map((incident, index) => (
-        <div key={index} className="active-alert-panel">
-          <h2>🚨 ALERT ON {incident.site}</h2>
-
-          <p>
-            Triggered:{" "}
-            {incident.triggerTime
-              ? new Date(incident.triggerTime).toLocaleTimeString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })
-              : "-"}
-          </p>
-
-          <p>Guard: {incident.guard}</p>
-          {renderIncidentLocation(incident)}
-        </div>
-      ))
-      : incidentDisplayFilter === "In Progress"
-? filteredIncidents.length === 0 ? (
-    <div className="empty-incident-state">
-      <img src={aegisLogo} alt="Aegis Link" />
-      <h2>No Alert In Progress</h2>
-      <p>No incidents are currently under investigation.</p>
-    </div>
-  ) : filteredIncidents.map(incident => {
-    const id = incident.incidentDbId;
-    const resolution = incidentResolutions[id];
-    const form = resolution?.form || {};
-    const pending = resolution?.status === "pending";
-    const conflict = resolution?.status === "conflict";
-    const setField = (field, event) => updateResolutionForm(id, field, event.target.value);
-    return (
-      <div key={id} className="incident-detail-card in-progress">
-        <h3>🚨 Incident Investigation</h3>
-
-        <p><strong>Site:</strong> {incident.site}</p>
-        <p><strong>Guard:</strong> {incident.guard}</p>
-        <p><strong>Incident:</strong> {incident.incidentId}</p>
-        {renderIncidentLocation(incident)}
-
-        <fieldset className="incident-resolution-fields" disabled={pending}>
-          <hr />
-          <h4>Supervisor</h4>
-          <label>
-            Supervisor Name
-            <input type="text" value={form.supervisor_name ?? currentUser?.user?.username ?? currentUser?.username ?? ""}
-              onChange={event => setField("supervisor_name", event)} />
-          </label>
-          <label>
-            Supervisor Notes
-            <textarea rows="3" value={form.supervisor_notes ?? ""}
-              onChange={event => setField("supervisor_notes", event)} />
-          </label>
-
-          <hr />
-          <h4>Guard Contact</h4>
-          <label>
-            Guard Contact Name
-            <input type="text" value={form.guard_contacted_name ?? incident.guard ?? ""}
-              onChange={event => setField("guard_contacted_name", event)} />
-          </label>
-          <GuardQuestionnaireResponses
-            rows={guardQuestionnaireReadState[id]?.identity === reportIdentity ? guardQuestionnaireResponses[id] || [] : []}
-            state={guardQuestionnaireReadState[id]?.identity === reportIdentity ? guardQuestionnaireReadState[id].status : "idle"}
-            onLoad={() => loadGuardNotesForIncident(id)}
+        {activeMenu === "Live Incidents" && canRenderMenu("Live Incidents") && !tenantContextBusy && (
+          <LiveIncidents key={incidentWorkspaceKey} draftStore={incidentDraftsRef.current} scope={incidentScope} session={currentUser}
+            company={workspaceIdentityLabel(verifiedWorkspaceSession.current?.user,
+              hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current))}
+            query={incidentQuery} onQuery={updateIncidentQuery} attention={incidentAttention}
+            feed={incidentFeed?.search === incidentSearch ? incidentFeed : null}
+            canResolve={canResolveIncident} canExport={hasPermission('exports.view')}
+            canAudit={pollingCapabilities.auditLogs} refresh={() => refreshSiteMonitoring.current?.(true)}
+            onDenied={() => {
+              incidentDraftsRef.current.revoked = true;
+              setIncidentRequest(null);
+              setIncidentFeedState({scope: incidentScope, search: incidentSearch, data: null, freshness: 'unavailable', denied: true});
+              setIncidentAttentionState({identity: incidentScope, value: {...emptyIncidentAttention(), freshness: 'unavailable'}});
+              setIncidentAccessRevision(value => value + 1);
+            }}
           />
-          <label>
-            Additional Guard Information
-            <textarea rows="4" placeholder="Additional information obtained during communication with the guard."
-              value={form.guard_notes ?? ""} onChange={event => setField("guard_notes", event)} />
-          </label>
-
-          <hr />
-          <h4>Residence Contact</h4>
-          <label>
-            Residence Contact Name
-            <input type="text" value={form.residence_contacted_name ?? incident.site ?? ""}
-              onChange={event => setField("residence_contacted_name", event)} />
-          </label>
-          <label>
-            Residence Notes
-            <textarea rows="3" value={form.residence_notes ?? ""}
-              onChange={event => setField("residence_notes", event)} />
-          </label>
-
-          <hr />
-          <h4>Admin Review</h4>
-          <label>
-            Admin Notes
-            <textarea rows="6" value={form.admin_notes ?? ""}
-              onChange={event => setField("admin_notes", event)} />
-          </label>
-        </fieldset>
-
-        {resolution?.error && <p className="incident-resolution-error" role="alert">{resolution.error}</p>}
-        {canResolveIncident && !conflict && <button type="button" className="resolve-button" disabled={pending}
-          aria-busy={pending} onClick={() => handleResolveIncident(incident)}>
-          {pending ? "Resolving…" : "Approve & Resolve"}
-        </button>}
-        {conflict && <button type="button" className="secondary-button" onClick={() => setIncidentFilter("Resolved")}>
-          View resolved incidents
-        </button>}
-      </div>
-    );
-  })
-
-    : incidentDisplayFilter === "Resolved"
-? resolvedIncidents
-    .filter((incident) => {
-      const dateMatch =
-        !resolvedFilters.date ||
-        incident.resolved_time?.startsWith(resolvedFilters.date);
-
-      const siteMatch =
-        !resolvedFilters.site ||
-        incident.site_name?.toLowerCase().includes(resolvedFilters.site.toLowerCase());
-
-      return dateMatch && siteMatch;
-    })
-    .map((incident, index) => (
-      <div key={index} className="incident-detail-card resolved">
-        <h3>✅ {incident.incident_ref}</h3>
-        <p><strong>Site:</strong> {incident.site_name}</p>
-        <p><strong>Guard:</strong> {incident.guard_name}</p>
-        {renderIncidentLocation({
-  incidentLatitude: incident.incident_latitude,
-  incidentLongitude: incident.incident_longitude,
-  incidentAccuracy: incident.incident_accuracy,
-  incidentBatteryLevel: incident.incident_battery_level,
-  incidentAddress: incident.incident_address,
-  incidentLocationTimestamp: incident.incident_location_timestamp,
-})}
-        <p>
-  <strong>Resolved:</strong>{" "}
-  {incident.resolved_time_display || "-"}
-</p>
-        <p><strong>Approved By:</strong> {incident.approved_by || "-"}</p>
-        <p><strong>Supervisor:</strong> {incident.supervisor_name || "-"}</p>
-        <p><strong>Guard Contact:</strong> {incident.guard_contacted_name || "-"}</p>
-        <p><strong>Residence Contact:</strong> {incident.residence_contacted_name || "-"}</p>
-        <p><strong>Admin Notes:</strong> {incident.admin_notes || "-"}</p>
-        <div className="report-actions">
-  <button
-    type="button"
-    onClick={() => handlePreviewIncidentReport(incident)}
-  >
-    👁 Preview Report
-  </button>
-
-  <button
-  type="button"
-  onClick={() => handleDownloadIncidentReport(incident)}
->
-  ⬇ Download PDF
-</button>
-</div>
-      </div>
-    ))
-: filteredIncidents.map((incident, index) => (
-        <div
-          key={index}
-          className={`incident-detail-card ${incident.status}`}
-        >
-          <div className="incident-card-header">
-            <div>
-              <h3>{incident.title}</h3>
-              <p>Site monitoring card</p>
-            </div>
-
-            <span className="incident-status">
-              {incident.status === "inactive"
-  ? "Inactive"
-  : incident.status === "normal"
-  ? "Normal"
-  : incident.status === "active"
-  ? "Active"
-  : incident.status === "resolved"
-  ? "Resolved"
-  : "In Progress"}
-            </span>
-          </div>
-
-          {incidentResolutions[incident.incidentDbId]?.error && <p className="incident-resolution-error" role="alert">
-            {incidentResolutions[incident.incidentDbId].error}
-          </p>}
-          <div className="incident-meta-grid">
-            <p><strong>Site:</strong> {incident.site}</p>
-            <p><strong>Guard:</strong> {incident.guard}</p>
-            <p>
-              <strong>Alert status:</strong>{" "}
-              {incident.status === "inactive"
-  ? "Site inactive"
-  : incident.status === "normal"
-  ? "Waiting for alert"
-  : incident.status === "resolved"
-  ? "Resolved"
-  : "Alert active"}
-            </p>
-            <p><strong>Priority:</strong> {incident.priority}</p>
-          </div>
-
-          <div className="incident-flow">
-            <span className={`flow-step trigger ${getFlowStatusClass(incident.triggerStatus)}`}>
-              🚨 Trigger {incident.triggerStatus}
-            </span>
-
-            <span className={`flow-step sms ${getFlowStatusClass(incident.smsStatus)}`}>
-              📩 SMS {incident.smsStatus}
-            </span>
-
-            <span className={`flow-step call ${getFlowStatusClass(incident.callStatus)}`}>
-              📞 Call {incident.callStatus}
-            </span>
-
-            <span className={`flow-step ai ${getFlowStatusClass(incident.aiStatus)}`}>
-              🤖 AI {incident.aiStatus}
-            </span>
-          </div>
-
-          <div className="incident-ai-box">
-            <h4>AI Intake</h4>
-
-            <p>
-              <strong>Status:</strong>{" "}
-              {incident.status === "inactive"
-  ? "Site inactive"
-  : incident.status === "normal"
-  ? "Waiting for incident trigger"
-  : incident.aiSummary}
-            </p>
-
-            <p>
-              <strong>Site:</strong> {incident.site}
-            </p>
-            {renderIncidentLocation(incident)}
-
-            <p>
-              <strong>Escalation:</strong>{" "}
-              {incident.status === "normal"
-                ? "Standby"
-                : incident.escalation}
-            </p>
-          </div>
-        </div>
-      ))}
-</section>}
- 
-{incidentFilter === "All" && (        
-<section
-  style={{
-    marginTop: "24px",
-    background: "#111",
-    border: "1px solid rgba(255,255,255,0.08)",
-    borderRadius: "18px",
-    padding: "20px",
-  }}
->
-  <h3 style={{ marginTop: 0 }}>Recent Alert Activity</h3>
-
-  <p style={{ color: "#9ca3af" }}>
-    Dashboard test alerts and escalation activity
-  </p>
-  <p style={{ color: "#22c55e", fontSize: "13px" }}>
-  Auto-refresh: every 5 sec
-  {recentAlertsCheckedAt &&
-    ` • Last checked: ${recentAlertsCheckedAt.toLocaleTimeString("el-GR", {
-      timeZone: "Europe/Athens",
-    })}`}
-</p>
-
-  <div
-    style={{
-      marginTop: "16px",
-      display: "grid",
-      gap: "12px",
-    }}
-  >
-    {recentAlerts.slice(0, 5).map((alert, index) => (
-  <div
-    key={index}
-    style={{
-      padding: "14px",
-      borderRadius: "12px",
-      background: "#0f172a",
-    }}
-  >
-    <strong>
-      {alert.event_type.toUpperCase()}
-    </strong>
-
-    <p>
-      Source: {alert.source}
-    </p>
-
-    <p>
-      Status: {alert.status}
-    </p>
-
-    <p>
-  Time: {new Date(alert.created_at).toLocaleString("el-GR", {
-    timeZone: "Europe/Athens",
-  })}
-</p>
-
-    <p>
-      SMS: {alert.sms_sent} sent /
-      {alert.sms_failed} failed
-    </p>
-
-    <p>
-      Voice: {alert.voice_attempted} attempted / {alert.voice_status}
-    </p>
-  </div>
-))}
-  </div>
-</section>
-)}
-
-</>
-)}
+        )}
 
         {activeMenu === "Companies" && canRenderMenu("Companies") &&
           <Companies homeCompanyId={currentUser.user.actor_company_id || currentUser.user.company_id} onAccessTenant={tenantEntered} />}
@@ -2677,31 +1903,6 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
       </div>
       <span>{STATUS_LABELS[systemStatus?.ai_intake?.status] || "Unknown"}</span>
     </section>
-  </div>
-)}
-
-{reportPreviewHtml && (
-  <div className="report-modal-overlay">
-    <div className="report-modal">
-      <div className="report-modal-header">
-        <h2>Incident Report Preview</h2>
-
-        <button
-          type="button"
-          onClick={() => setReportPreviewHtml(null)}
-        >
-          ✕
-        </button>
-      </div>
-
-      <iframe
-        title="Incident Report Preview"
-        sandbox="allow-scripts allow-modals"
-        referrerPolicy="no-referrer"
-        className="report-preview-frame"
-        srcDoc={reportPreviewHtml}
-      />
-    </div>
   </div>
 )}
 

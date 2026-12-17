@@ -12,40 +12,54 @@ export function normalizeOpenIncidentCounts(counts) {
 // The caller uses the existing five-second site-monitoring polling cadence.
 // This tracker has no independent interval and stores no incident contents or credentials.
 export function createIncidentAttentionTracker({ url, headers, onChange, onMonitoring, fetchImpl = globalThis.fetch, now = () => new Date().toISOString(), timeoutMs = 12000 }) {
-  let state = emptyIncidentAttention(), disposed = false, pending = null, controller;
-  const publish = next => { if (!disposed) { state = next; onChange(next); } };
+  let state = emptyIncidentAttention(), disposed = false, pending = null;
+  const publish = next => { state = next; onChange(next); };
   return {
-    refresh(requestUrl = url, onSnapshot) {
-      if (disposed || pending) return pending;
-      controller = new AbortController();
-      let deadline;
-      pending = (async () => {
-        let received = false;
+    refresh(requestUrl = url, onSnapshot, {replace = false, onFailure} = {}) {
+      if (disposed) return;
+      if (pending?.url === requestUrl && !replace) return pending.promise;
+      pending?.controller.abort();
+      const request = {url: requestUrl, controller: new AbortController()};
+      pending = request;
+      const isCurrent = () => !disposed && pending === request;
+      request.promise = (async () => {
+        let received = false, deadline;
         try {
           const data = await Promise.race([
             (async () => {
-              const response = await fetchImpl(requestUrl, { headers, cache: 'no-store', signal: controller.signal });
+              const response = await fetchImpl(requestUrl, { headers, cache: 'no-store', signal: request.controller.signal });
               if (!response.ok) throw Object.assign(new Error('Incident refresh unavailable'), { status: response.status });
               return response.json();
             })(),
-            new Promise((_, reject) => { deadline = setTimeout(() => { controller.abort(); reject(new Error('Incident refresh deadline')); }, timeoutMs); }),
+            new Promise((_, reject) => {
+              const signal = request.controller.signal;
+              const canceled = () => reject(new Error('Incident refresh canceled'));
+              if (signal.aborted) canceled();
+              else signal.addEventListener('abort', canceled, {once:true});
+              deadline = setTimeout(() => request.controller.abort(), timeoutMs);
+            }),
           ]);
-          if (disposed) return;
+          if (!isCurrent()) return;
           received = true;
           onSnapshot?.(data);
           if (Array.isArray(data?.cards)) onMonitoring?.(data.cards);
           const counts = normalizeOpenIncidentCounts(data?.open_incident_counts);
-          publish({ counts, freshness: 'current', lastConfirmedAt: now() });
+          publish({ counts, freshness: 'current', lastConfirmedAt: data?.workspace?.confirmed_at || now() });
         } catch (error) {
-          if (!disposed && !received) onSnapshot?.(null);
-          publish([401, 403].includes(error?.status)
-            ? { counts: null, freshness: 'unavailable', lastConfirmedAt: null }
+          if (!isCurrent()) return;
+          if (!received) onSnapshot?.(null);
+          const denied = [401, 403].includes(error?.status);
+          publish(denied ? { counts: null, freshness: 'unavailable', lastConfirmedAt: null }
             : { ...state, freshness: state.counts ? 'stale' : 'unavailable' });
-        } finally { clearTimeout(deadline); pending = null; }
+          onFailure?.(denied);
+        } finally {
+          clearTimeout(deadline);
+          if (pending === request) pending = null;
+        }
       })();
-      return pending;
+      return request.promise;
     },
-    dispose() { disposed = true; controller?.abort(); },
+    dispose() { disposed = true; pending?.controller.abort(); },
   };
 }
 
