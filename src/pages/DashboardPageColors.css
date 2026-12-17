@@ -1,0 +1,161 @@
+/* Existing Settings Workspace, Operations Console and Operational Analytics colors. */
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page) {
+  --dashboard-page-panel: #0d1015;
+  --dashboard-page-card: #151b23;
+  --dashboard-page-table: #111827;
+  --dashboard-page-heading: #191f29;
+  --dashboard-page-field: #0f172a;
+  --dashboard-page-border: #303944;
+  --dashboard-page-control: #191e26;
+  --dashboard-page-control-border: #3b4656;
+  --dashboard-page-hover: #25303e;
+  --dashboard-page-hover-border: #6a8098;
+  --dashboard-page-selected: #29445a;
+  --dashboard-page-selected-border: #658eae;
+  --dashboard-page-text: #edf1f5;
+  --dashboard-page-muted: #a3afbf;
+  --dashboard-page-focus: #87b9de;
+  color: var(--dashboard-page-text);
+}
+
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page)
+.aegis-page-header h1.aegis-page-title { color: var(--dashboard-page-text); }
+
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page)
+.aegis-page-header p.aegis-page-subtitle { color: var(--dashboard-page-muted); }
+
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page)
+:is(button, input, select, a):focus-visible {
+  outline: 2px solid var(--dashboard-page-focus);
+  outline-offset: -2px;
+}
+
+.companies-page .companies-table-wrap,
+.admin-audit-page .audit-table-container,
+.event-logs-page .event-logs-table {
+  background-color: var(--dashboard-page-table);
+  border-color: var(--dashboard-page-border);
+}
+
+.companies-page .companies-table thead th,
+.admin-audit-page .audit-table thead,
+.event-logs-page .event-logs-table-header {
+  background-color: var(--dashboard-page-heading);
+}
+
+.companies-page .companies-table :is(th, td),
+.admin-audit-page .audit-table td,
+.event-logs-page .event-log-row {
+  border-color: var(--dashboard-page-border);
+}
+
+.companies-page .companies-table td,
+.admin-audit-page .audit-table td { color: var(--dashboard-page-text); }
+
+.companies-page .companies-table th,
+.companies-page .companies-table td:first-child small,
+.admin-audit-page .audit-table th { color: var(--dashboard-page-muted); }
+
+.companies-page .companies-empty { color: var(--dashboard-page-muted) !important; }
+.event-logs-page .event-log-row:hover { background-color: var(--dashboard-page-hover); }
+
+.companies-page .companies-modal,
+.event-logs-page .event-log-modal,
+.guards-page .guard-modal,
+.sites-page .site-modal {
+  background-color: var(--dashboard-page-card);
+  border-color: var(--dashboard-page-border);
+}
+
+.companies-page .companies-modal :is(fieldset, dl) { border-color: var(--dashboard-page-border); }
+.companies-page .credentials-modal dl { background-color: var(--dashboard-page-border); }
+.companies-page .companies-modal :is(label, dt, .companies-note),
+.companies-page .company-access-modal p { color: var(--dashboard-page-muted); }
+.companies-page .companies-modal :is(legend, code) { color: var(--dashboard-page-text); }
+.companies-page :is(.companies-form-grid :is(input, select), option),
+.admin-audit-page .audit-toolbar input[type="date"] { color-scheme: dark; }
+
+.companies-page :is(.companies-form-grid :is(input, select), .credentials-modal dl > div),
+.event-logs-page :is(.event-log-modal-grid p, .event-log-notes),
+.guards-page :is(.guard-info-grid > div, .current-session-card, .previous-session-list,
+  .backend-grid code, .modal-grid p, .notes-box),
+.sites-page :is(.site-shifts small, .site-live-location-grid small, .site-detail-box) {
+  background-color: var(--dashboard-page-field);
+  border-color: var(--dashboard-page-border);
+}
+
+.companies-page :is(.companies-form-grid :is(input, select), .company-status-select option) {
+  color: var(--dashboard-page-text);
+  background-color: var(--dashboard-page-field);
+}
+
+.companies-page button,
+.event-logs-page :is(.event-site-tabs button, .modal-header button),
+.guards-page .modal-header button,
+.sites-page :is(.modal-header button, .sop-button, .site-live-location-grid a, .site-detail-box a) {
+  color: var(--dashboard-page-text);
+  border-color: var(--dashboard-page-control-border);
+  background-color: var(--dashboard-page-control);
+}
+
+.companies-page .companies-primary,
+.event-logs-page .event-site-tabs button.active {
+  color: var(--dashboard-page-text);
+  border-color: var(--dashboard-page-selected-border);
+  background-color: var(--dashboard-page-selected);
+}
+
+.companies-page button:hover:not(:disabled),
+.event-logs-page :is(.event-site-tabs button, .modal-header button):hover:not(:disabled),
+.guards-page .modal-header button:hover:not(:disabled),
+.sites-page :is(.modal-header button, .sop-button, .site-live-location-grid a, .site-detail-box a):hover {
+  border-color: var(--dashboard-page-hover-border);
+  background-color: var(--dashboard-page-hover);
+}
+
+.companies-page .companies-primary:hover:not(:disabled),
+.event-logs-page .event-site-tabs button.active:hover:not(:disabled) {
+  background-color: #31516a;
+}
+
+.admin-audit-page .audit-toolbar button[type="button"]:hover:not(:disabled) {
+  --dashboard-page-control: var(--dashboard-page-hover);
+  --dashboard-page-control-border: var(--dashboard-page-hover-border);
+}
+
+.admin-audit-page .audit-toolbar,
+.event-logs-page :is(.event-logs-context, .aegis-page-header .eventlogs-live-clock),
+.guards-page .backend-panel,
+.sites-page .site-live-location {
+  background-color: var(--dashboard-page-panel);
+  border-color: var(--dashboard-page-border);
+}
+
+.event-logs-page .aegis-page-header .eventlogs-live-clock span,
+.event-logs-page :is(.coverage-label, .coverage-percent),
+.guards-page :is(.guard-card p, .location-card p, .backend-panel p, .guard-info-grid span,
+  .modal-grid span, .notes-box span, .current-session-card > span, .previous-session-list > span, .login-line),
+.sites-page :is(.site-live-location-grid small, .site-modal-grid p span) {
+  color: var(--dashboard-page-muted);
+}
+
+.event-logs-page :is(.eventlogs-live-clock strong, .coverage-value),
+.guards-page :is(.notes-box p, .previous-session-row),
+.sites-page .site-live-location p { color: var(--dashboard-page-text); }
+
+.event-logs-page .event-summary-card,
+.guards-page :is(.guard-card, .location-card),
+.sites-page :is(.sites-summary-card, .site-card) {
+  background-color: var(--dashboard-page-card);
+  border-color: var(--dashboard-page-border);
+}
+
+.guards-page .guard-card:hover,
+.sites-page .site-card:hover { border-color: var(--dashboard-page-hover-border); }
+
+.event-logs-page .coverage-summary-block hr,
+.guards-page .previous-session-row { border-color: var(--dashboard-page-border); }
+
+.sites-page .site-modal::-webkit-scrollbar-track { background-color: var(--dashboard-page-panel); }
+.sites-page .site-modal::-webkit-scrollbar-thumb { background-color: var(--dashboard-page-control-border); }
+.sites-page .site-modal::-webkit-scrollbar-thumb:hover { background-color: var(--dashboard-page-hover-border); }
