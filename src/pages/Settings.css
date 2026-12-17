@@ -2437,12 +2437,6 @@ font-size:13px;
 
 /* Neutral workspace surfaces use the shared Dashboard palette. */
 @media screen {
-  .settings-workspace :is(.settings-list-toolbar input, .settings-recipient-fields input, .settings-add-site :is(input, select)) {
-    background-color: var(--dashboard-page-field);
-    border-color: var(--dashboard-page-border);
-    color: var(--dashboard-page-text);
-  }
-
   .settings-workspace :is(.settings-workspace-navigation, .settings-workspace-filters)
     button:where(:not(:active):not([aria-selected="true"]):not([aria-pressed="true"])) {
     background-color: var(--dashboard-page-control);
