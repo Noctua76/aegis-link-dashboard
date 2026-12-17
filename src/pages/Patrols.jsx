@@ -26,6 +26,39 @@ const formatPatrolStatus = (status) => ({
   scheduled: "Scheduled",
 })[status] || status || "-";
 
+const nextPatrolStatuses = {
+  scheduled: ["Scheduled", "scheduled"],
+  due_soon: ["Due Soon", "due-soon"],
+  overdue: ["Overdue", "overdue"],
+};
+
+const athensDate = new Intl.DateTimeFormat("el-GR", { timeZone: "Europe/Athens" });
+const athensTime = new Intl.DateTimeFormat("el-GR", {
+  timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit",
+});
+
+function PatrolSummaryTile({ title, onClick, children }) {
+  const Tile = onClick ? "button" : "div";
+  return (
+    <Tile className="patrol-summary-card" type={onClick ? "button" : undefined} onClick={onClick}>
+      <span className="patrol-summary-title">{title}</span>
+      {children}
+    </Tile>
+  );
+}
+
+function PatrolSummaryTime({ date, status, tone }) {
+  const timestamp = date && new Date(date);
+  if (!timestamp || !Number.isFinite(timestamp.getTime())) return <span className="patrol-summary-empty">–</span>;
+  return <>
+    <span className="patrol-summary-time">{athensTime.format(timestamp)}</span>
+    <span className="patrol-summary-meta">
+      <span className="patrol-summary-date">{athensDate.format(timestamp)}</span>
+      {status && <span className={`patrol-summary-status ${tone}`}>● {status}</span>}
+    </span>
+  </>;
+}
+
 function Patrols({ permissions = [], initialMissedScope = null }) {
   const sessionUser = readDashboardSession()?.user || {};
   const canManagePatrols = hasDashboardPermission(
@@ -76,7 +109,7 @@ const [randomSchedule, setRandomSchedule] = useState(null);
 const [randomScheduleAction, setRandomScheduleAction] = useState("");
 const [randomScheduleMessage, setRandomScheduleMessage] = useState("");
 const randomScheduleRequest = useRef(null);
-const canOpenRandomSchedulePdf = Boolean(randomSchedule?.days.length);
+const scheduleVisible = Boolean(randomSchedule?.days.length);
 
 useEffect(() => () => randomScheduleRequest.current?.abort(), []);
 
@@ -344,7 +377,7 @@ const runRandomScheduleAction = async (action) => {
   }
   const isPdf = action !== "view";
   const download = action === "download";
-  if (randomScheduleRequest.current || (isPdf && !canOpenRandomSchedulePdf)) return;
+  if (randomScheduleRequest.current || (isPdf && !scheduleVisible)) return;
 
   const controller = new AbortController();
   randomScheduleRequest.current = controller;
@@ -797,20 +830,22 @@ const downloadCompletedReport = async () => {
 
       {archivedHistorySites.length > 0 && <section className="analytics-table-card archived-patrol-history" aria-label="Archived patrol history">
         <h3>Archived Site History</h3>
-        <p>Review completed or missed patrols for archived sites. These sites are excluded from current operations.</p>
-        <label>Archived site <select ref={archivedHistorySelect} aria-label="Archived patrol history site"
-          aria-invalid={archivedHistoryNeedsSite || undefined}
-          aria-describedby={archivedHistoryNeedsSite ? "archived-patrol-history-prompt" : undefined}
-          value={archivedHistorySiteId} onChange={(event) => {
-            setArchivedHistorySiteId(event.target.value);
-            setArchivedHistoryNeedsSite(false);
-          }}>
-          <option value="">Select archived site</option>
-          {archivedHistorySites.map(site=><option key={site.site_id} value={site.site_id}>{site.site_name} · Archived</option>)}
-        </select></label>
-        <button type="button" onClick={() => openArchivedPatrolHistory("missed")}>Missed Patrol History</button>
-        <button type="button" onClick={() => openArchivedPatrolHistory("completed")}>Completed Patrol History</button>
-        {archivedHistoryNeedsSite && <p id="archived-patrol-history-prompt" role="alert">Select an archived site to view its patrol history.</p>}
+        <p className="archived-patrol-description">Review completed or missed patrols for archived sites. These sites are excluded from current operations.</p>
+        <div className="archived-patrol-controls">
+          <label>Archived site <select ref={archivedHistorySelect} aria-label="Archived patrol history site"
+            aria-invalid={archivedHistoryNeedsSite || undefined}
+            aria-describedby={archivedHistoryNeedsSite ? "archived-patrol-history-prompt" : undefined}
+            value={archivedHistorySiteId} onChange={(event) => {
+              setArchivedHistorySiteId(event.target.value);
+              setArchivedHistoryNeedsSite(false);
+            }}>
+            <option value="">Select archived site</option>
+            {archivedHistorySites.map(site=><option key={site.site_id} value={site.site_id}>{site.site_name} · Archived</option>)}
+          </select></label>
+          <button type="button" onClick={() => openArchivedPatrolHistory("missed")}>Missed Patrol History</button>
+          <button type="button" onClick={() => openArchivedPatrolHistory("completed")}>Completed Patrol History</button>
+        </div>
+        {archivedHistoryNeedsSite && <p id="archived-patrol-history-prompt" className="patrol-filter-message" role="alert">Select an archived site to view its patrol history.</p>}
       </section>}
       <section className="analytics-table-card random-schedule-viewer">
         <div className="random-schedule-heading">
@@ -838,14 +873,16 @@ const downloadCompletedReport = async () => {
               clearRandomSchedule();
             }} />
           </label>
-          <button type="button" onClick={() => runRandomScheduleAction("view")} disabled={Boolean(randomScheduleAction)}>
-            {randomScheduleAction === "view" ? "Loading..." : "View Schedule"}
+          <button type="button" onClick={() => scheduleVisible ? clearRandomSchedule() : runRandomScheduleAction("view")}
+            aria-expanded={scheduleVisible} aria-controls="random-patrol-schedule-results" disabled={randomScheduleAction === "view"}>
+            {randomScheduleAction === "view" ? "Loading..." : scheduleVisible ? "Hide Schedule" : "View Schedule"}
           </button>
-          <button type="button" onClick={() => runRandomScheduleAction("preview")} disabled={!canOpenRandomSchedulePdf || Boolean(randomScheduleAction)}>Print / Preview PDF</button>
-          <button type="button" onClick={() => runRandomScheduleAction("download")} disabled={!canOpenRandomSchedulePdf || Boolean(randomScheduleAction)}>Download PDF</button>
+          <button type="button" onClick={() => runRandomScheduleAction("preview")} disabled={!scheduleVisible || Boolean(randomScheduleAction)}>Print / Preview PDF</button>
+          <button type="button" onClick={() => runRandomScheduleAction("download")} disabled={!scheduleVisible || Boolean(randomScheduleAction)}>Download PDF</button>
         </div>
-        {randomScheduleMessage && <p className="random-schedule-message" role="status">{randomScheduleMessage}</p>}
-        {canOpenRandomSchedulePdf && (
+        {randomScheduleMessage && <p className="patrol-filter-message" role="status">{randomScheduleMessage}</p>}
+        <div id="random-patrol-schedule-results" hidden={!scheduleVisible}>
+        {scheduleVisible && (
           <div className="random-schedule-metadata-wrap">
             <div className="random-schedule-metadata">
               <span><strong>Configured daily patrols:</strong> {Number(randomSchedule.configured_daily_patrols || 0)}</span>
@@ -862,7 +899,7 @@ const downloadCompletedReport = async () => {
             </div>
           </div>
         )}
-        {randomSchedule?.occurrences.length > 0 && (
+        {scheduleVisible && randomSchedule.occurrences.length > 0 && (
           <div className="random-schedule-table-wrap">
             <table>
               <thead><tr><th>Patrol Point</th><th>Type</th><th>Scheduled</th><th>Status</th><th>Completed</th><th>Delay</th><th>Guard</th></tr></thead>
@@ -882,6 +919,7 @@ const downloadCompletedReport = async () => {
             </table>
           </div>
         )}
+        </div>
       </section>
 
       {loading ? (
@@ -944,153 +982,20 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
               </p>
 
 
-              <div className="patrol-summary-scroll">
-              <div
-  className="patrol-summary-grid"
-  style={{
-    gap: "12px",
-    marginTop: "18px",
-  }}
->
-                <div
-  className="system-status-card"
-  onClick={() => openSiteDetails(site.site_id)}
-  style={{ cursor: "pointer" }}
->
-  <div className="patrol-summary-card">
-  <div className="patrol-summary-title">
-    PATROL POINTS
-  </div>
-
-  <div className="patrol-kpi-value">
-  {site.active_points}
-</div>
-</div>
-</div>
-
-                <div
-  className="system-status-card"
-  onClick={() => openQrSiteDetails(site.site_id)}
-  style={{ cursor: "pointer" }}
->
-  <div className="patrol-summary-card">
-  <div className="patrol-summary-title">
-    QR CODES
-  </div>
-
-  <div className="patrol-kpi-value">
-  {site.generated_qrs}
-</div>
-</div>
-</div>
-
-                <div
-  className="system-status-card"
-  onClick={() =>
-    site.last_patrol &&
-    setSelectedLastPatrol({
-      site_id: site.site_id,
-      site_code: site.site_code,
-      site_name: site.site_name,
-      site_location: site.site_location,
-      last_patrol: site.last_patrol,
-      last_patrol_point: site.last_patrol_point,
-      last_patrol_guard: site.last_patrol_guard,
-      last_patrol_accuracy: site.last_patrol_accuracy,
-      last_patrol_latitude: site.last_patrol_latitude,
-      last_patrol_longitude: site.last_patrol_longitude,
-    })
-  }
-  style={{ cursor: site.last_patrol ? "pointer" : "default" }}
->
-  <div className="patrol-summary-card">
-  <div className="patrol-summary-title">LAST PATROL</div>
-
-  {site.last_patrol ? (
-    <>
-      <div className="patrol-summary-date">
-        {new Date(site.last_patrol).toLocaleDateString("el-GR", {
-          timeZone: "Europe/Athens",
-        })}
-      </div>
-
-      <div className="patrol-summary-time">
-        {new Date(site.last_patrol).toLocaleTimeString("el-GR", {
-          timeZone: "Europe/Athens",
-          hour: "2-digit",
-          minute: "2-digit",
-        })}
-      </div>
-
-      <div className="patrol-summary-status completed">
-        ● Completed
-      </div>
-    </>
-  ) : (
-    <div className="patrol-summary-empty">-</div>
-  )}
-</div>
-</div>
-
-                <div
-  className="system-status-card"
-  onClick={() =>
-    site.next_patrol &&
-    setSelectedNextPatrol({
-      site_id: site.site_id,
-      site_code: site.site_code,
-      site_name: site.site_name,
-      site_location: site.site_location,
-      next_patrol: site.next_patrol,
-      next_patrol_point: site.next_patrol_point,
-      next_patrol_type: site.next_patrol_type,
-      patrol_status: site.patrol_status,
-    })
-  }
-  style={{ cursor: site.next_patrol ? "pointer" : "default" }}
->
-  <div className="patrol-summary-card">
-  <div className="patrol-summary-title">NEXT PATROL</div>
-
-  {site.next_patrol ? (
-    <>
-      <div className="patrol-summary-date">
-        {new Date(site.next_patrol).toLocaleDateString("el-GR", {
-          timeZone: "Europe/Athens",
-        })}
-      </div>
-
-      <div className="patrol-summary-time">
-        {new Date(site.next_patrol).toLocaleTimeString("el-GR", {
-          timeZone: "Europe/Athens",
-          hour: "2-digit",
-          minute: "2-digit",
-        })}
-      </div>
-
-      <div
-        className={
-          site.patrol_status === "overdue"
-            ? "patrol-summary-status overdue"
-            : site.patrol_status === "due_soon"
-            ? "patrol-summary-status due-soon"
-            : "patrol-summary-status scheduled"
-        }
-      >
-        ●{" "}
-        {site.patrol_status === "overdue"
-          ? "Overdue"
-          : site.patrol_status === "due_soon"
-          ? "Due Soon"
-          : "Scheduled"}
-      </div>
-    </>
-  ) : (
-    <div className="patrol-summary-empty">-</div>
-  )}
-</div>
-</div>
-              </div>
+              <div className="patrol-summary-grid">
+                <PatrolSummaryTile title="Patrol Points" onClick={() => openSiteDetails(site.site_id)}>
+                  <span className="patrol-kpi-value">{site.active_points ?? "–"}</span>
+                </PatrolSummaryTile>
+                <PatrolSummaryTile title="QR Codes" onClick={() => openQrSiteDetails(site.site_id)}>
+                  <span className="patrol-kpi-value">{site.generated_qrs ?? "–"}</span>
+                </PatrolSummaryTile>
+                <PatrolSummaryTile title="Last Patrol" onClick={site.last_patrol ? () => setSelectedLastPatrol(site) : undefined}>
+                  <PatrolSummaryTime date={site.last_patrol} status="Completed" tone="completed" />
+                </PatrolSummaryTile>
+                <PatrolSummaryTile title="Next Patrol" onClick={site.next_patrol ? () => setSelectedNextPatrol(site) : undefined}>
+                  <PatrolSummaryTime date={site.next_patrol}
+                    status={nextPatrolStatuses[site.patrol_status]?.[0]} tone={nextPatrolStatuses[site.patrol_status]?.[1]} />
+                </PatrolSummaryTile>
               </div>
 
               <div className="patrol-site-sections" data-site-id={site.site_id}>
