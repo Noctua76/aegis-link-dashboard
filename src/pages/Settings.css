@@ -2402,16 +2402,33 @@ font-size:13px;
 .settings-illustration img {
   display: none;
   position: absolute;
-  inset: 10px 0 0;
+  inset: 0;
   width: 100%;
-  height: calc(100% - 10px);
-  max-height: 430px;
-  object-fit: contain;
-  opacity: .9;
-  mask-image: radial-gradient(ellipse 52% 53%, #000 48%, transparent 98%);
+  height: 100%;
+  object-fit: cover;
+  opacity: .87;
+  mix-blend-mode: lighten;
+  mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
+    linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
 }
-@container (min-height: 64px) {
+@container (min-height: 56px) {
   .settings-illustration img:not([hidden]) { display: block; }
+}
+.settings-illustration[data-theme="sites"] img {
+  object-position: center 42%;
+  opacity: .96;
+  filter: contrast(1.06) brightness(1.65);
+}
+.settings-illustration[data-theme="guards"] img { object-position: 55% center; }
+.settings-illustration[data-theme="users"] img {
+  object-position: center 63%;
+  filter: contrast(1.04) brightness(1.25);
+}
+.settings-illustration[data-theme="system"] img { object-position: 27% center; }
+.settings-illustration[data-theme="owner"] img {
+  opacity: .94;
+  filter: contrast(1.04) brightness(1.5);
 }
 .settings-illustration-column:only-child .settings-illustration { display: none; }
 @media (max-width: 1050px), print {
