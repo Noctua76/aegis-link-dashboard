@@ -19,7 +19,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
- let scanLocation={kind:'address',label:'Synthetic Scan Avenue 12, 123 45 Synthetic District'};
+ let scanLocationEnabled=true,scanLocation={kind:'address',label:'Synthetic Scan Avenue 12, 123 45 Synthetic District'};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
@@ -37,7 +37,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  else if(u.pathname==='/guards/active')data={status:'ok',guards,operational_exclusions:{site_ids:sites.filter(s=>s.status==='archived').map(s=>s.id),guard_ids:sites.filter(s=>s.status==='archived').map(s=>s.id)},operational:{status:'ready',guards:[],coverage:{status:'no_known_ambiguity',ambiguous_patrols:0}}};
  else if(u.pathname==='/sites')data={status:'ok',sites:u.searchParams.has('include_archived')?sites:visible};
  else if(u.pathname==='/settings/sites')data={status:'ok',sites};
- else if(u.pathname==='/patrols/sites')data={status:'ok',sites,archived_history_sites:sites.filter(s=>s.status==='archived')};
+ else if(u.pathname==='/patrols/sites')data={status:'ok',sites,scan_location_enabled:scanLocationEnabled,archived_history_sites:sites.filter(s=>s.status==='archived')};
  else if(u.pathname==='/patrols/sites/1/details')data={status:'ok',site:visible[0],points:Array.from({length:18},(_,i)=>({id:i+1,point_name:'Synthetic checkpoint '+(i+1),active:true,qr_generated:i===0}))};
  else if(u.pathname.endsWith('/location')){
   scanLocationReads.push(u.pathname);
@@ -207,7 +207,13 @@ test('archived sites are excluded from live cards and operational selectors whil
    await nav('Dashboard');
   }
   assert.deepEqual(scanLocationReads,Array(5).fill('/patrols/sites/1/scans/10/location'));
+  scanLocationEnabled=false;
   await nav('Patrols');
+  await viewModal('Last Patrol');
+  assert.equal(await page.$('.last-patrol-scan-location'),null);
+  assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+  assert.equal(scanLocationReads.length,5);
+  await page.click('.report-modal-header button');
   const archivedInitialReadCount=patrolReads.filter(url=>url.searchParams.has('site_id')).length;
   for(const label of ['Missed Patrol History','Completed Patrol History']){
    await pressButton(archived,label);

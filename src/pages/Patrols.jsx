@@ -80,6 +80,7 @@ function Patrols({ permissions = [], initialMissedScope = null }) {
   const [selectedSiteDetails, setSelectedSiteDetails] = useState(null);
   const [selectedQrSiteDetails, setSelectedQrSiteDetails] = useState(null);
   const [selectedLastPatrol, setSelectedLastPatrol] = useState(null);
+  const [scanLocationEnabled, setScanLocationEnabled] = useState(false);
   const [scanLocation, setScanLocation] = useState(null);
   const [selectedNextPatrol, setSelectedNextPatrol] = useState(null);
   const [selectedOverduePatrol, setSelectedOverduePatrol] = useState(null);
@@ -127,7 +128,7 @@ const currentScanLocation = scanLocation?.scan === selectedLastPatrol ? scanLoca
 useEffect(() => {
   const siteId = selectedLastPatrol?.site_id;
   const scanId = selectedLastPatrol?.last_patrol_id;
-  if (!recordedGpsUrl || !/^[1-9]\d*$/.test(String(siteId)) || !/^[1-9]\d*$/.test(String(scanId))) {
+  if (!scanLocationEnabled || !recordedGpsUrl || !/^[1-9]\d*$/.test(String(siteId)) || !/^[1-9]\d*$/.test(String(scanId))) {
     setScanLocation(null);
     return;
   }
@@ -157,7 +158,7 @@ useEffect(() => {
   }
   void loadScanLocation();
   return () => controller.abort();
-}, [selectedLastPatrol, recordedGpsUrl]);
+}, [selectedLastPatrol, recordedGpsUrl, scanLocationEnabled]);
 
 useEffect(() => () => randomScheduleRequest.current?.abort(), []);
 
@@ -169,11 +170,14 @@ useEffect(() => () => randomScheduleRequest.current?.abort(), []);
 });
       const data = await response.json();
 
-      if (data.status === "ok") {
+      const available = response.ok && data.status === "ok";
+      setScanLocationEnabled(available && data.scan_location_enabled === true);
+      if (available) {
         setPatrolSites(currentSites(data.sites));
         setArchivedHistorySites(Array.isArray(data.archived_history_sites) ? data.archived_history_sites : []);
       }
     } catch (err) {
+      setScanLocationEnabled(false);
       console.error("Failed loading patrol sites:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
     } finally {
       setLoading(false);
@@ -2607,7 +2611,7 @@ cursor: "pointer",
         <div className="analytics-table-card">
           <h3>Completed Patrol Details</h3>
 
-          <p>
+          {scanLocationEnabled && <p>
             <strong>Scan Location:</strong>{" "}
             <span className="last-patrol-scan-location" role="status">{currentScanLocation?.label || "Location unavailable"}</span>
             {currentScanLocation?.hasAddressData && <>
@@ -2615,7 +2619,7 @@ cursor: "pointer",
               <small><a className="last-patrol-geocode-credit" href="https://www.openstreetmap.org/copyright"
                 target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></small>
             </>}
-          </p>
+          </p>}
 
           <p>
             <strong>Checkpoint:</strong>{" "}
