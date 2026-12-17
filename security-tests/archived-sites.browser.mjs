@@ -2,18 +2,25 @@ import {fixturePage, makeIncident} from './live-incidents-fixture.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';import {createServer} from 'vite';
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=process.env.AEGIS_ARCHIVE_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_ARCHIVE_SCREENSHOTS,baseline=process.env.AEGIS_ARCHIVE_BASELINE==='1';
+const compactOutput=process.env.AEGIS_PATROL_COMPACT_SCREENSHOTS;
 const permissions=['dashboard.view','guards.view','guards.manage','sites.view','sites.manage','incidents.view','incidents.manage','shift_reports.view','audit_logs.view','patrols.view','analytics.view','users.view','roles.view','system_status.tenant','temporary_access.manage','patrols.correct','exports.view'];
 const fixtures=[{id:1,name:'Active Synthetic',status:'active'},{id:2,name:'Inactive Synthetic',status:'inactive'},{id:3,name:'Archived Synthetic',status:'archived'}].map(s=>({...s,site_id:s.id,site_name:s.name,company_id:1,site_code:'SYN-'+s.id,location:'Synthetic location',site_location:'Synthetic location',site_status:s.status,guards_assigned:1,on_duty:s.id===1?1:0,status_class:s.status==='active'?'normal':'inactive',status_label:s.status==='active'?'Covered':'Inactive',active_guard:s.id===1?'Active Synthetic Guard':'No active guard',active_points:1,generated_qrs:1,upcoming_patrols:[]}));
 Object.assign(fixtures[0], {
-  last_patrol:'2026-12-17T17:00:00Z', last_patrol_point:'Synthetic completed checkpoint',
-  last_patrol_guard:'Synthetic Guard', last_patrol_accuracy:12,
+  last_patrol_id:10, last_patrol:'2026-12-17T17:00:00Z', last_patrol_point:'Synthetic completed checkpoint',
+  last_patrol_guard:'Synthetic Guard', last_patrol_accuracy:12, last_patrol_latitude:'0.0000', last_patrol_longitude:'23.5',
+  full_address:'Different synthetic site address', next_patrol:'2026-12-17T19:00:00Z', patrol_status:'scheduled',
+});
+Object.assign(fixtures[1], {
+  last_patrol_id:11, last_patrol:'2026-12-17T15:00:00Z', last_patrol_point:'Synthetic checkpoint with invalid coordinates',
+  last_patrol_latitude:'91', last_patrol_longitude:'23.5', full_address:'  ', active_points:0, generated_qrs:0,
 });
 test('archived sites are excluded from live cards and operational selectors while history/restore remain accessible',{timeout:150000},async()=>{
  const cacheDir=fs.mkdtempSync(path.join(os.tmpdir(),'aegis-archive-browser-'));
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
- const errors=[],external=[],calls=[],measures=[],patrolReads=[];
+ let scanLocationEnabled=true,scanLocation={kind:'address',label:'Synthetic Scan Avenue 12, 123 45 Synthetic District'};
+ const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
  await page.setContent('<h1>Synthetic Random Patrol PDF</h1>');
@@ -30,8 +37,15 @@ test('archived sites are excluded from live cards and operational selectors whil
  else if(u.pathname==='/guards/active')data={status:'ok',guards,operational_exclusions:{site_ids:sites.filter(s=>s.status==='archived').map(s=>s.id),guard_ids:sites.filter(s=>s.status==='archived').map(s=>s.id)},operational:{status:'ready',guards:[],coverage:{status:'no_known_ambiguity',ambiguous_patrols:0}}};
  else if(u.pathname==='/sites')data={status:'ok',sites:u.searchParams.has('include_archived')?sites:visible};
  else if(u.pathname==='/settings/sites')data={status:'ok',sites};
- else if(u.pathname==='/patrols/sites')data={status:'ok',sites,archived_history_sites:sites.filter(s=>s.status==='archived')};
+ else if(u.pathname==='/patrols/sites')data={status:'ok',sites,scan_location_enabled:scanLocationEnabled,archived_history_sites:sites.filter(s=>s.status==='archived')};
  else if(u.pathname==='/patrols/sites/1/details')data={status:'ok',site:visible[0],points:Array.from({length:18},(_,i)=>({id:i+1,point_name:'Synthetic checkpoint '+(i+1),active:true,qr_generated:i===0}))};
+ else if(u.pathname.endsWith('/location')){
+  scanLocationReads.push(u.pathname);
+  assert.equal(u.pathname,'/patrols/sites/1/scans/10/location');
+  assert.equal(u.search,'');
+  assert.equal(request.headers().authorization,'Bearer SYNTHETIC-ARCHIVE');
+  data={status:'ok',location:scanLocation};
+ }
  else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/completed-history'].includes(u.pathname)){
   patrolReads.push(u);
   const date=u.searchParams.get('date');
@@ -58,6 +72,12 @@ test('archived sites are excluded from live cards and operational selectors whil
  });
  const nav=async name=>{await page.waitForSelector('.sidebar-item');await page.evaluate(name=>[...document.querySelectorAll('.sidebar-item')].find(e=>e.textContent.trim()===name||e.textContent.startsWith(name)).click(),name);await page.waitForNetworkIdle({idleTime:100,timeout:10000});await page.evaluate(()=>scrollTo(0,0));};
  const snap=async(name)=>{if(output){fs.mkdirSync(output,{recursive:true});await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});}};
+ const snapCompact=async(name,selector)=>{
+  if(!compactOutput)return;
+  fs.mkdirSync(compactOutput,{recursive:true});
+  const element=await page.$(selector);
+  await element.screenshot({path:path.join(compactOutput,name+'.png')});
+ };
  for(const [width,height]of [[1440,900],[390,844]]){
  await page.setViewport({width,height});await page.goto(origin+'/__archive');await page.waitForSelector('.guard-duty-card');await page.waitForNetworkIdle({idleTime:100,timeout:10000});
  for(const name of ['Dashboard','Live Incidents','Patrols','Settings','Event Logs','Shift Reports','Analytics']){
@@ -87,16 +107,94 @@ test('archived sites are excluded from live cards and operational selectors whil
     if(!button || button.disabled)throw Error('Unavailable button: '+label);
     button.click();
   },scope,label);
-  const viewModal=async label=>{
-    await page.evaluate(label=>[...document.querySelectorAll('.patrol-summary-grid .system-status-card')].find(element=>element.querySelector('.patrol-summary-title')?.textContent.trim()===label).click(),label);
+  const viewModal=async (label,siteIndex=0,key='Enter')=>{
+    const tile=await page.evaluateHandle(({label,siteIndex})=>[...document.querySelectorAll('.patrol-summary-grid')[siteIndex].querySelectorAll('button.patrol-summary-card')]
+      .find(element=>element.querySelector('.patrol-summary-title')?.textContent.trim()===label),{label,siteIndex});
+    assert.ok(tile.asElement(),label);
+    await tile.asElement().press(key);
     await page.waitForSelector('.report-modal',{visible:true});
   };
-  for(const [width,height] of [[1440,900],[390,844]]){
-   await page.setViewport({width,height,hasTouch:width===390});await nav('Patrols');
-   await viewModal('LAST PATROL');
+  for(const [width,height,status,label] of [[1440,900,'scheduled','Scheduled'],[390,844,'due_soon','Due Soon'],[320,844,'overdue','Overdue']]){
+   fixtures[0].patrol_status=status;
+   await page.setViewport({width,height,hasTouch:width!==1440});await nav('Patrols');
+   await page.waitForSelector('.patrol-summary-grid');
+   const grid=await page.$eval('.patrol-summary-grid',element=>{
+    const cards=[...element.children].map(card=>card.getBoundingClientRect());
+    const viewport=document.documentElement;
+    return {columns:cards.filter(card=>card.top===cards[0].top).length,heights:cards.map(card=>card.height),
+      equalRows:cards.every(card=>cards.filter(other=>other.top===card.top).every(other=>other.height===card.height)),
+      overflow:viewport.scrollWidth>viewport.clientWidth};
+   });
+   assert.equal(grid.columns,width===1440?4:width===390?2:1);
+   assert.ok(grid.equalRows && !grid.overflow);
+   if(width===1440)assert.ok(grid.heights.every(height=>height>=100&&height<=120));
+   assert.match(await page.$eval('.patrol-summary-grid .patrol-summary-status',element=>element.textContent),/Completed/);
+   assert.match(await page.$eval('.patrol-summary-grid',element=>element.textContent),new RegExp(label));
+   assert.equal(await page.$eval('.patrol-summary-grid',element=>[...element.querySelectorAll('button')].length),4);
+   assert.equal(await page.$$eval('.patrol-summary-grid',elements=>elements[1].querySelector('button:nth-child(4)')),null);
+   assert.equal(await page.$$eval('.patrol-summary-grid',elements=>elements[1].querySelector('.patrol-summary-empty').textContent),'–');
+   await pressButton(random,'View Schedule');
+   await pressButton(archived,'Missed Patrol History');
+   const messages=await page.$$eval('.patrol-filter-message',elements=>elements.map(element=>{
+    const style=getComputedStyle(element);
+    return [style.color,style.fontSize,style.fontWeight,style.lineHeight,style.marginTop,style.marginBottom];
+   }));
+   assert.equal(messages.length,2);
+   assert.deepEqual(messages[0],messages[1]);
+   const centered=await page.$eval(archived,section=>{
+    const controls=section.querySelector('.archived-patrol-controls').getBoundingClientRect();
+    const title=section.querySelector('h3');
+    const description=section.querySelector('.archived-patrol-description');
+    const prompt=section.querySelector('[role="alert"]');
+    const center=section.getBoundingClientRect();
+    return controls.top>=description.getBoundingClientRect().bottom && prompt.getBoundingClientRect().top>=controls.bottom &&
+      [title,description,prompt].every(el=>getComputedStyle(el).textAlign==='center') &&
+      getComputedStyle(section.querySelector('.archived-patrol-controls')).justifyContent==='center' &&
+      Math.abs((controls.left+controls.right)-(center.left+center.right))<2;
+   });
+   assert.ok(centered);
+   await snapCompact('archived-history-'+width,archived);
+   await snapCompact('site-summary-'+width,'.patrol-summary-grid');
+   await viewModal('Last Patrol');
    assert.match(await page.$eval('.report-modal',element=>element.textContent),/Completed Patrol Details.*Synthetic completed checkpoint/s);
+   await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},scanLocation.label);
+   assert.doesNotMatch(await page.$eval('.report-modal',element=>element.textContent),/Site Address|Different synthetic site address/);
+   assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+   assert.equal(await page.$eval('.last-patrol-gps-link',element=>element.textContent),'View Recorded GPS');
+   assert.deepEqual(await page.$eval('.last-patrol-geocode-credit',element=>[element.textContent,element.href]),
+    ['© OpenStreetMap contributors','https://www.openstreetmap.org/copyright']);
+   assert.ok(await page.$eval('.patrol-summary-grid button:focus-visible',element=>getComputedStyle(element).outlineWidth==='2px'));
+   if(width===390)await snapCompact('last-patrol-'+width,'.report-modal');
    await page.click('.report-modal-header button');
-   await viewModal('PATROL POINTS');
+   if(width===390){
+    const fullAddress=scanLocation;
+    for (const [location,label] of [
+     [{kind:'area',label:'Synthetic Municipality'},'Synthetic Municipality'],
+     [{kind:'unavailable',label:null},'Location unavailable'],
+    ]){
+     scanLocation=location;
+     await viewModal('Last Patrol');
+     await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},label);
+     assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+     assert.equal(Boolean(await page.$('.last-patrol-geocode-credit')),location.kind==='area');
+     await snapCompact('last-patrol-'+location.kind+'-390','.report-modal');
+     await page.click('.report-modal-header button');
+    }
+    scanLocation=fullAddress;
+   }
+   const previousReads=scanLocationReads.length;
+   await viewModal('Last Patrol',1,'Space');
+   assert.match(await page.$eval('.report-modal',element=>element.textContent),/Scan Location:\s*Location unavailable/);
+   assert.equal(scanLocationReads.length,previousReads);
+   assert.equal(await page.$('.report-modal a'),null);
+   await page.click('.report-modal-header button');
+   await viewModal('Next Patrol');
+   assert.ok(await page.$('.report-modal-header'));
+   await page.click('.report-modal-header button');
+   await viewModal('QR Codes');
+   assert.ok(await page.$('.qr-site-modal'));
+   await page.click('.report-modal-header button');
+   await viewModal('Patrol Points');
    const scroller='.patrol-points-modal-content';
    const headerTop=await page.$eval('.report-modal-header',element=>element.getBoundingClientRect().top);
    assert.ok(await page.$eval(scroller,element=>element.scrollHeight>element.clientHeight));
@@ -108,7 +206,14 @@ test('archived sites are excluded from live cards and operational selectors whil
    await page.click('.report-modal-header button');
    await nav('Dashboard');
   }
+  assert.deepEqual(scanLocationReads,Array(5).fill('/patrols/sites/1/scans/10/location'));
+  scanLocationEnabled=false;
   await nav('Patrols');
+  await viewModal('Last Patrol');
+  assert.equal(await page.$('.last-patrol-scan-location'),null);
+  assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+  assert.equal(scanLocationReads.length,5);
+  await page.click('.report-modal-header button');
   const archivedInitialReadCount=patrolReads.filter(url=>url.searchParams.has('site_id')).length;
   for(const label of ['Missed Patrol History','Completed Patrol History']){
    await pressButton(archived,label);
@@ -141,6 +246,17 @@ test('archived sites are excluded from live cards and operational selectors whil
   await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' button')].slice(1).every(button=>!button.disabled),{},random);
   assert.ok(await pdfReady());
   assert.match(await page.$eval(random+' table',element=>element.textContent),/Random Synthetic 2026-12-17/);
+  const scheduleRequests=patrolReads.filter(url=>url.pathname==='/patrols/random-schedules').length;
+  const gridBeforeHide=await page.$eval('.patrol-summary-grid',element=>element.getBoundingClientRect().top+scrollY);
+  await snapCompact('schedule-open-320',random);
+  await pressButton(random,'Hide Schedule');
+  assert.ok(await noPdf());assert.equal(await page.$(random+' table'),null);
+  assert.deepEqual(await page.$$eval(random+' select,'+random+' input',elements=>elements.map(el=>el.value)),['1','2026-12-17']);
+  assert.equal(patrolReads.filter(url=>url.pathname==='/patrols/random-schedules').length,scheduleRequests);
+  assert.ok(await page.$eval('.patrol-summary-grid',(element,before)=>element.getBoundingClientRect().top+scrollY<before,gridBeforeHide));
+  await snapCompact('schedule-closed-320',random);
+  await pressButton(random,'View Schedule');
+  await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' button')].slice(1).every(button=>!button.disabled),{},random);
 
   // Headless Chromium need not provide a PDF viewer. Capture the blob and verify its bytes.
   await page.evaluate(()=>{
