@@ -177,10 +177,6 @@
   outline-offset: -1px;
 }
 
-.patrols-page .patrol-summary-grid > .system-status-card {
-  border-color: var(--dashboard-page-control-border);
-}
-
 .event-logs-page .coverage-summary-block hr,
 .guards-page .previous-session-row { border-color: var(--dashboard-page-border); }
 
