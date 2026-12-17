@@ -77,6 +77,14 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  const count=async()=>page.$eval('.sidebar-item[role="button"] .incident-attention-count',e=>e.textContent).catch(()=>null);
  const waitCount=async n=>page.waitForFunction(n=>document.querySelector('.sidebar-item[role="button"] .incident-attention-count')?.textContent===String(n),{},n);
  const tick=async()=>{await page.evaluate(()=>window.syntheticTick());};
+ async function refreshFeed(nextMode) {
+   mode=nextMode;
+   const received=page.waitForResponse(response=>new URL(response.url()).pathname==='/incidents/site-monitoring',{timeout:6000});
+   await tick();
+   await received;
+   // The next synthetic tick must run after the tracker has processed this response.
+   await page.waitForNetworkIdle({idleTime:40});
+ }
  const nav=async text=>{await page.locator(new Function(`return [...document.querySelectorAll('.sidebar-item')].find(e=>e.childNodes[0]?.textContent.trim()===${JSON.stringify(text)});`)).click();};
  const snap=async name=>{if(output){fs.mkdirSync(output,{recursive:true});await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});}};
  const waitText = (selector, fragment) => page.waitForFunction(
@@ -177,7 +185,7 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  await click('Close');await click('Download PDF');
  await click('Recent Alert Activity');await waitText('dialog','TEST_ALERT');await click('Close');
 
- await view(1);await waitText('.li-feed','current');
+ await view(1);await waitText('.li-feed','current');await page.waitForNetworkIdle({idleTime:40});
  holdFeed=true;await tick();
  while(!release)await new Promise(resolve=>setTimeout(resolve,10));
  const beforeRepeated=calls.filter(c=>c.path==='/incidents/site-monitoring').length;
@@ -185,14 +193,14 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  assert.equal(calls.filter(c=>c.path==='/incidents/site-monitoring').length,beforeRepeated);
  holdFeed=false;release();release=null;
  await page.waitForNetworkIdle({idleTime:40});
- mode='error';await tick();await waitText('.li-feed','stale');await snap('stale-1440');
+ await refreshFeed('error');await waitText('.li-feed','stale');await snap('stale-1440');
  assert.ok(await page.$('.sidebar-item .incident-attention-stale'));
- mode='malformed';await tick();await waitText('.li-feed','stale');
- mode='legacy';await tick();await waitText('.li-feed','stale');
- mode='ok';await tick();await waitText('.li-feed','current');
- mode='denied';await tick();await waitText('.li-feed','unavailable');await snap('unavailable-1440');
+ await refreshFeed('malformed');await waitText('.li-feed','stale');
+ await refreshFeed('legacy');await waitText('.li-feed','stale');
+ await refreshFeed('ok');await waitText('.li-feed','current');
+ await refreshFeed('denied');await waitText('.li-feed','unavailable');await snap('unavailable-1440');
  assert.equal(await page.$('.li-row'),null);
- mode='ok';await tick();await waitText('.li-feed','current');
+ await refreshFeed('ok');await waitText('.li-feed','current');
 
  for (const width of [320,390,1440]) {
    await page.setViewport({width,height:900});await view(1);await waitText('.li-queue ul','SYN-2');
