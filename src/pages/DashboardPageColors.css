@@ -135,13 +135,13 @@
 .event-logs-page :is(.coverage-label, .coverage-percent),
 .guards-page :is(.guard-card p, .location-card p, .backend-panel p, .guard-info-grid span,
   .modal-grid span, .notes-box span, .current-session-card > span, .previous-session-list > span, .login-line),
-.sites-page :is(.site-live-location-grid small, .site-modal-grid p span) {
+.sites-page .site-live-location-grid small {
   color: var(--dashboard-page-muted);
 }
 
 .event-logs-page :is(.eventlogs-live-clock strong, .coverage-value),
 .guards-page :is(.notes-box p, .previous-session-row),
-.sites-page .site-live-location p { color: var(--dashboard-page-text); }
+.sites-page :is(.site-live-location p, .site-modal-grid p span) { color: var(--dashboard-page-text); }
 
 .event-logs-page .event-summary-card,
 .guards-page :is(.guard-card, .location-card),
