@@ -4,13 +4,20 @@ const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS
 const root=process.env.AEGIS_ARCHIVE_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_ARCHIVE_SCREENSHOTS,baseline=process.env.AEGIS_ARCHIVE_BASELINE==='1';
 const permissions=['dashboard.view','guards.view','guards.manage','sites.view','sites.manage','incidents.view','incidents.manage','shift_reports.view','audit_logs.view','patrols.view','analytics.view','users.view','roles.view','system_status.tenant','temporary_access.manage','patrols.correct','exports.view'];
 const fixtures=[{id:1,name:'Active Synthetic',status:'active'},{id:2,name:'Inactive Synthetic',status:'inactive'},{id:3,name:'Archived Synthetic',status:'archived'}].map(s=>({...s,site_id:s.id,site_name:s.name,company_id:1,site_code:'SYN-'+s.id,location:'Synthetic location',site_location:'Synthetic location',site_status:s.status,guards_assigned:1,on_duty:s.id===1?1:0,status_class:s.status==='active'?'normal':'inactive',status_label:s.status==='active'?'Covered':'Inactive',active_guard:s.id===1?'Active Synthetic Guard':'No active guard',active_points:1,generated_qrs:1,upcoming_patrols:[]}));
+Object.assign(fixtures[0], {
+  last_patrol:'2026-12-17T17:00:00Z', last_patrol_point:'Synthetic completed checkpoint',
+  last_patrol_guard:'Synthetic Guard', last_patrol_accuracy:12,
+});
 test('archived sites are excluded from live cards and operational selectors while history/restore remain accessible',{timeout:150000},async()=>{
  const cacheDir=fs.mkdtempSync(path.join(os.tmpdir(),'aegis-archive-browser-'));
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
- let browser,restored=false,tenant=1;const errors=[],external=[],calls=[],measures=[];
+ let browser,restored=false,tenant=1,releaseSchedule;
+ const errors=[],external=[],calls=[],measures=[],patrolReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
+ await page.setContent('<h1>Synthetic Random Patrol PDF</h1>');
+ const syntheticPdf=Buffer.from(await page.pdf());
  await page.evaluateOnNewDocument(permissions=>{window.syntheticTimers=[];let seq=0;window.setInterval=(fn,ms)=>{const id=++seq;window.syntheticTimers.push({fn,ms,id});return id;};window.clearInterval=id=>window.syntheticTimers=window.syntheticTimers.filter(x=>x.id!==id);localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-ARCHIVE',user:{id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:1,permissions}}));},permissions);
  page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);page.on('request',async request=>{
  if(request.url().startsWith(origin)||/^(data:|blob:|about:)/.test(request.url()))return request.continue();const u=new URL(request.url());if(u.hostname!=='synthetic-api.invalid'){external.push(u.origin);return request.abort();}
@@ -24,6 +31,19 @@ test('archived sites are excluded from live cards and operational selectors whil
  else if(u.pathname==='/sites')data={status:'ok',sites:u.searchParams.has('include_archived')?sites:visible};
  else if(u.pathname==='/settings/sites')data={status:'ok',sites};
  else if(u.pathname==='/patrols/sites')data={status:'ok',sites,archived_history_sites:sites.filter(s=>s.status==='archived')};
+ else if(u.pathname==='/patrols/sites/1/details')data={status:'ok',site:visible[0],points:Array.from({length:18},(_,i)=>({id:i+1,point_name:'Synthetic checkpoint '+(i+1),active:true,qr_generated:i===0}))};
+ else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/completed-history'].includes(u.pathname)){
+  patrolReads.push(u);
+  const date=u.searchParams.get('date');
+  if(u.pathname.endsWith('/report/pdf'))return request.respond({status:200,headers,contentType:'application/pdf',body:syntheticPdf});
+  if(u.pathname==='/patrols/random-schedules'){
+   if(date==='2026-12-19')await new Promise(resolve=>{releaseSchedule=resolve;});
+   const hasSchedule=date!=='2026-12-20';
+   data={status:'ok', configured_daily_patrols:3, generated_count:3, schedule_type:'full_day',
+    days:hasSchedule?[{day_id:1,point_name:'Random Synthetic '+date,configured_count:3,generated_count:3}]:[],
+    occurrences:hasSchedule?[{occurrence_id:1,point_name:'Random Synthetic '+date,scheduled_at:'2026-12-17T17:00:00',status:'scheduled'}]:[]};
+  }
+ }
  else if(u.pathname==='/incidents/site-monitoring')data={status:'ok',cards:sites.map(s=>({siteId:s.id,title:s.name,site:s.name,site_status:s.status,status:s.status==='active'?'active':'inactive',guard:'Synthetic Guard',priority:'High',incidentDbId:s.id,incidentId:'SYN-'+s.id})),open_incident_counts:{active:baseline?2:1,in_progress:1},
   workspace:fixturePage(u,visible.filter(site=>site.status==='active').map(site=>makeIncident(site.id,'active',site)),sites)};
  else if(u.pathname==='/incidents/history')data={status:'ok',history:fixturePage(u,
@@ -36,7 +56,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  else if(u.pathname==='/admin/heartbeat')data={status:'ok'};
  await request.respond({status:200,headers,contentType:'application/json',body:JSON.stringify(data)});
  });
- const nav=async name=>{await page.evaluate(name=>[...document.querySelectorAll('.sidebar-item')].find(e=>e.textContent.trim()===name||e.textContent.startsWith(name)).click(),name);await page.waitForNetworkIdle({idleTime:100,timeout:10000});await page.evaluate(()=>scrollTo(0,0));};
+ const nav=async name=>{await page.waitForSelector('.sidebar-item');await page.evaluate(name=>[...document.querySelectorAll('.sidebar-item')].find(e=>e.textContent.trim()===name||e.textContent.startsWith(name)).click(),name);await page.waitForNetworkIdle({idleTime:100,timeout:10000});await page.evaluate(()=>scrollTo(0,0));};
  const snap=async(name)=>{if(output){fs.mkdirSync(output,{recursive:true});await page.screenshot({path:path.join(output,name+'.png'),fullPage:true});}};
  for(const [width,height]of [[1440,900],[390,844]]){
  await page.setViewport({width,height});await page.goto(origin+'/__archive');await page.waitForSelector('.guard-duty-card');await page.waitForNetworkIdle({idleTime:100,timeout:10000});
@@ -60,7 +80,109 @@ test('archived sites are excluded from live cards and operational selectors whil
  }
  }
  if(!baseline){
-  await page.setViewport({width:390,height:844});await nav('Patrols');await page.select('select[aria-label="Archived patrol history site"]','3');await page.evaluate(()=>[...document.querySelectorAll('button')].find(e=>e.textContent==='Completed Patrol History').click());await page.waitForNetworkIdle({idleTime:100,timeout:10000});assert.ok(calls.includes('/patrols/completed-history'));await snap('archived-history-390');await nav('Dashboard');
+  const archived='.archived-patrol-history';
+  const random='.random-schedule-viewer';
+  const pressButton=(scope,label)=>page.evaluate((scope,label)=>{
+    const button=[...document.querySelectorAll(scope+' button')].find(element=>element.textContent.trim()===label);
+    if(!button || button.disabled)throw Error('Unavailable button: '+label);
+    button.click();
+  },scope,label);
+  const viewModal=async label=>{
+    await page.evaluate(label=>[...document.querySelectorAll('.patrol-summary-grid .system-status-card')].find(element=>element.querySelector('.patrol-summary-title')?.textContent.trim()===label).click(),label);
+    await page.waitForSelector('.report-modal',{visible:true});
+  };
+  for(const [width,height] of [[1440,900],[390,844]]){
+   await page.setViewport({width,height,hasTouch:width===390});await nav('Patrols');
+   await viewModal('LAST PATROL');
+   assert.match(await page.$eval('.report-modal',element=>element.textContent),/Completed Patrol Details.*Synthetic completed checkpoint/s);
+   await page.click('.report-modal-header button');
+   await viewModal('PATROL POINTS');
+   const scroller='.patrol-points-modal-content';
+   const headerTop=await page.$eval('.report-modal-header',element=>element.getBoundingClientRect().top);
+   assert.ok(await page.$eval(scroller,element=>element.scrollHeight>element.clientHeight));
+   await page.hover(scroller);await page.mouse.wheel({deltaY:600});
+   await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,{},scroller);
+   await page.focus(scroller);await page.keyboard.press('End');
+   await page.waitForFunction(selector=>{const el=document.querySelector(selector);return el.scrollHeight-el.clientHeight-el.scrollTop<3;},{},scroller);
+   assert.equal(await page.$eval('.report-modal-header',element=>element.getBoundingClientRect().top),headerTop);
+   await page.click('.report-modal-header button');
+   await nav('Dashboard');
+  }
+  await nav('Patrols');
+  const archivedInitialReadCount=patrolReads.filter(url=>url.searchParams.has('site_id')).length;
+  for(const label of ['Missed Patrol History','Completed Patrol History']){
+   await pressButton(archived,label);
+   assert.match(await page.$eval(archived+' [role="alert"]',element=>element.textContent),/Select an archived site/);
+   assert.equal(await page.$eval(archived+' select',element=>document.activeElement===element),true);
+  }
+  assert.equal(patrolReads.filter(url=>url.searchParams.has('site_id')).length,archivedInitialReadCount);
+  await page.select(archived+' select','3');
+  await page.waitForSelector(archived+' [role="alert"]',{hidden:true});
+  for(const [label,route] of [['Missed Patrol History','missed-history'],['Completed Patrol History','completed-history']]){
+   await pressButton(archived,label);
+   await page.waitForNetworkIdle({idleTime:100,timeout:10000});
+   assert.ok(patrolReads.some(url=>url.pathname==='/patrols/'+route && url.searchParams.get('site_id')==='3'));
+   assert.match(await page.$eval('.report-modal-header',element=>element.textContent),/Archived Synthetic/);
+   await page.click('.report-modal-header button');
+  }
+  await snap('archived-history-390');
+
+  const setDate=async value=>page.$eval(random+' input[type="date"]',(element,value)=>{
+   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,value);
+   element.dispatchEvent(new Event('input',{bubbles:true}));
+   element.dispatchEvent(new Event('change',{bubbles:true}));
+  },value);
+  const pdfReady=async()=>page.$$eval(random+' button',buttons=>buttons.slice(1).every(button=>!button.disabled));
+  const noPdf=async()=>page.$$eval(random+' button',buttons=>buttons.slice(1).every(button=>button.disabled));
+  await pressButton(random,'View Schedule');
+  assert.match(await page.$eval(random+' [role="status"]',element=>element.textContent),/Select a Site and Date/);
+  await page.select(random+' select','1');await setDate('2026-12-17');
+  await pressButton(random,'View Schedule');
+  await page.waitForFunction(selector=>[...document.querySelectorAll(selector+' button')].slice(1).every(button=>!button.disabled),{},random);
+  assert.ok(await pdfReady());
+  assert.match(await page.$eval(random+' table',element=>element.textContent),/Random Synthetic 2026-12-17/);
+
+  // Headless Chromium need not provide a PDF viewer. Capture the blob and verify its bytes.
+  await page.evaluate(()=>{
+   window.syntheticPreviewCalls=[];
+   window.open=(...args)=>{window.syntheticPreviewCalls.push(args);return null;};
+  });
+  await pressButton(random,'Print / Preview PDF');
+  await page.waitForFunction(()=>window.syntheticPreviewCalls.length===1);
+  const preview=await page.evaluate(async()=>{
+   const [url,target,features]=window.syntheticPreviewCalls[0];
+   const response=await fetch(url);
+   return {url,target,features,bytes:Array.from(new Uint8Array(await response.arrayBuffer()))};
+  });
+  assert.ok(preview.url.startsWith('blob:'));
+  assert.equal(preview.target,'_blank');
+  assert.match(preview.features,/noopener/);
+  assert.deepEqual(Buffer.from(preview.bytes),syntheticPdf);
+  const downloadSession=await page.createCDPSession();
+  await downloadSession.send('Page.setDownloadBehavior',{behavior:'allow',downloadPath:cacheDir});
+  await pressButton(random,'Download PDF');
+  const pdfPath=path.join(cacheDir,'random-patrols-2026-12-17.pdf');
+  for(let tries=0;!fs.existsSync(pdfPath)&&tries<100;tries++)await new Promise(resolve=>setTimeout(resolve,50));
+  assert.deepEqual(fs.readFileSync(pdfPath),syntheticPdf);
+  assert.deepEqual(patrolReads.filter(url=>url.pathname.endsWith('/report/pdf')).map(url=>[
+   url.searchParams.get('site_id'),url.searchParams.get('date'),url.searchParams.get('preview'),
+  ]),[['1','2026-12-17','true'],['1','2026-12-17','false']]);
+
+  await page.select(random+' select','');
+  assert.ok(await noPdf());assert.equal(await page.$(random+' table'),null);
+  await page.select(random+' select','1');await setDate('2026-12-19');
+  assert.ok(await noPdf());assert.equal(await page.$(random+' table'),null);
+  await pressButton(random,'View Schedule');
+  for(let tries=0;!releaseSchedule&&tries<100;tries++)await new Promise(resolve=>setTimeout(resolve,50));
+  assert.ok(releaseSchedule,'Schedule response is pending');
+  await setDate('2026-12-20');await pressButton(random,'View Schedule');releaseSchedule();
+  await page.waitForSelector(random+' [role="status"]',{visible:true});
+  assert.match(await page.$eval(random+' [role="status"]',element=>element.textContent),/No Random Patrol schedule/);
+  assert.ok(await noPdf());assert.equal(await page.$(random+' table'),null);
+  await page.select(random+' select','');
+  assert.equal(await page.$(random+' [role="status"]'),null);
+  assert.ok(await noPdf());
+  await nav('Dashboard');
   restored=true;await page.evaluate(()=>window.syntheticTimers.filter(t=>[5000,10000,15000].includes(t.ms)).forEach(t=>t.fn()));await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card')].some(e=>e.textContent.includes('Archived Synthetic')));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');await snap('restored-inactive-390');
   tenant=2;await page.reload();await page.waitForNetworkIdle({idleTime:100,timeout:10000});assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));
  }

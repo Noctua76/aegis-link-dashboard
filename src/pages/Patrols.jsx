@@ -2,7 +2,7 @@ import {currentSites} from '../utils/siteLifecycle';
 import PatrolSection from '../components/PatrolSection';
 import PageHeader from '../components/PageHeader';
 import QRCode from "qrcode";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./Patrols.css";
 import { API_BASE_URL } from "../config/api";
 import {
@@ -35,6 +35,8 @@ function Patrols({ permissions = [], initialMissedScope = null }) {
   const [patrolSites, setPatrolSites] = useState([]);
   const [archivedHistorySites,setArchivedHistorySites] = useState([]);
   const [archivedHistorySiteId,setArchivedHistorySiteId] = useState("");
+  const [archivedHistoryNeedsSite, setArchivedHistoryNeedsSite] = useState(false);
+  const archivedHistorySelect = useRef(null);
   const [loading, setLoading] = useState(true);
   const [selectedSiteDetails, setSelectedSiteDetails] = useState(null);
   const [selectedQrSiteDetails, setSelectedQrSiteDetails] = useState(null);
@@ -70,11 +72,13 @@ const [selectedQr, setSelectedQr] = useState(null);
 const [qrImageUrl, setQrImageUrl] = useState("");
 const [randomScheduleSiteId, setRandomScheduleSiteId] = useState("");
 const [randomScheduleDate, setRandomScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
-const [randomSchedule, setRandomSchedule] = useState([]);
-const [randomScheduleDays, setRandomScheduleDays] = useState([]);
-const [randomScheduleSummary, setRandomScheduleSummary] = useState(null);
-const [randomScheduleLoading, setRandomScheduleLoading] = useState(false);
+const [randomSchedule, setRandomSchedule] = useState(null);
+const [randomScheduleAction, setRandomScheduleAction] = useState("");
 const [randomScheduleMessage, setRandomScheduleMessage] = useState("");
+const randomScheduleRequest = useRef(null);
+const canOpenRandomSchedulePdf = Boolean(randomSchedule?.days.length);
+
+useEffect(() => () => randomScheduleRequest.current?.abort(), []);
 
   useEffect(() => {
   const loadPatrolSites = async () => {
@@ -325,51 +329,56 @@ const printQrCard = async (pointId) => {
   }
 };
 
-const loadRandomSchedule = async () => {
+const clearRandomSchedule = () => {
+  randomScheduleRequest.current?.abort();
+  randomScheduleRequest.current = null;
+  setRandomSchedule(null);
+  setRandomScheduleAction("");
+  setRandomScheduleMessage("");
+};
+
+const runRandomScheduleAction = async (action) => {
   if (!randomScheduleSiteId || !randomScheduleDate) {
     setRandomScheduleMessage("Select a Site and Date.");
     return;
   }
-  setRandomScheduleLoading(true);
-  setRandomScheduleMessage("");
-  try {
-    const response = await fetch(
-      `${API_BASE_URL}/patrols/random-schedules?site_id=${randomScheduleSiteId}&date=${randomScheduleDate}`,
-      { headers: getAuthHeaders() }
-    );
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || "Unable to load Random Patrol schedule");
-    setRandomSchedule(data.occurrences || []);
-    setRandomScheduleDays(data.days || []);
-    setRandomScheduleSummary({
-      configured: Number(data.configured_daily_patrols || 0),
-      generated: Number(data.generated_count || 0),
-      type: data.schedule_type,
-    });
-    if (!(data.days || []).length) {
-      setRandomScheduleMessage("No Random Patrol schedule was generated for this Site and Date.");
-    } else if (!(data.occurrences || []).length) {
-      setRandomScheduleMessage("The partial-day schedule was created, but no valid occurrence could fit before the end of the local day.");
-    }
-  } catch (err) {
-    setRandomSchedule([]);
-    setRandomScheduleDays([]);
-    setRandomScheduleSummary(null);
-    setRandomScheduleMessage(err.message || "Unable to load Random Patrol schedule");
-  } finally {
-    setRandomScheduleLoading(false);
-  }
-};
+  const isPdf = action !== "view";
+  const download = action === "download";
+  if (randomScheduleRequest.current || (isPdf && !canOpenRandomSchedulePdf)) return;
 
-const openRandomSchedulePdf = async (download = false) => {
-  if (!randomScheduleSiteId || !randomScheduleDate) return;
+  const controller = new AbortController();
+  randomScheduleRequest.current = controller;
+  setRandomScheduleAction(action);
+  setRandomScheduleMessage("");
+  if (!isPdf) setRandomSchedule(null);
+  const params = new URLSearchParams({ site_id: randomScheduleSiteId, date: randomScheduleDate });
+  if (isPdf) params.set("preview", String(!download));
+  const route = isPdf ? "/patrols/random-schedules/report/pdf" : "/patrols/random-schedules";
+  const failureMessage = isPdf ? "Unable to generate Random Patrol PDF." : "Unable to load Random Patrol schedule.";
   try {
-    const response = await fetch(
-      `${API_BASE_URL}/patrols/random-schedules/report/pdf?site_id=${randomScheduleSiteId}&date=${randomScheduleDate}&preview=${download ? "false" : "true"}`,
-      { headers: getAuthHeaders() }
-    );
-    if (!response.ok) throw new Error("Unable to generate Random Patrol PDF");
-    const url = URL.createObjectURL(await response.blob());
+    const response = await fetch(`${API_BASE_URL}${route}?${params}`, {
+      headers: getAuthHeaders(), signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(failureMessage);
+    if (!isPdf) {
+      const data = await response.json();
+      if (controller.signal.aborted) return;
+      if (data.status !== "ok" || !Array.isArray(data.days) || !Array.isArray(data.occurrences)) {
+        throw new Error(failureMessage);
+      }
+      setRandomSchedule(data);
+      if (!data.days.length) {
+        setRandomScheduleMessage("No Random Patrol schedule was generated for this Site and Date.");
+      } else if (!data.occurrences.length) {
+        setRandomScheduleMessage("The schedule contains no patrol occurrences for this Site and Date.");
+      }
+      return;
+    }
+
+    const pdf = await response.blob();
+    if (controller.signal.aborted) return;
+    if (pdf.type !== "application/pdf" || !pdf.size) throw new Error(failureMessage);
+    const url = URL.createObjectURL(pdf);
     if (download) {
       const link = document.createElement("a");
       link.href = url;
@@ -380,8 +389,13 @@ const openRandomSchedulePdf = async (download = false) => {
       window.open(url, "_blank", "noopener,noreferrer");
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     }
-  } catch (err) {
-    setRandomScheduleMessage(err.message || "Unable to generate Random Patrol PDF");
+  } catch {
+    if (!controller.signal.aborted) setRandomScheduleMessage(failureMessage);
+  } finally {
+    if (randomScheduleRequest.current === controller) {
+      randomScheduleRequest.current = null;
+      setRandomScheduleAction("");
+    }
   }
 };
 
@@ -738,9 +752,41 @@ const downloadCompletedReport = async () => {
   }
 };
 
+  const openArchivedPatrolHistory = (kind) => {
+    const site = archivedHistorySites.find((item) => String(item.site_id) === archivedHistorySiteId);
+    if (!site) {
+      setArchivedHistoryNeedsSite(true);
+      archivedHistorySelect.current?.focus();
+      return;
+    }
+
+    setArchivedHistoryNeedsSite(false);
+    const historySite = { ...site, upcoming_patrols: [] };
+    if (kind === "missed") {
+      setSelectedMissedHistorySite(historySite);
+      setMissedHistory([]);
+      setMissedHistoryModalOpen(true);
+      setMissedHistoryType("all");
+      setMissedHistoryFrom("");
+      setMissedHistoryTo("");
+      setMissedHistoryPointId("");
+      loadMissedHistory({ siteId: site.site_id, type: "all" });
+    } else {
+      setSelectedCompletedHistorySite(historySite);
+      setCompletedHistory([]);
+      setCompletedHistoryModalOpen(true);
+      setCompletedHistoryType("all");
+      setCompletedHistoryStatus("all");
+      setCompletedHistoryFrom("");
+      setCompletedHistoryTo("");
+      setCompletedHistoryPointId("");
+      loadCompletedHistory({ siteId: site.site_id, type: "all", status: "all" });
+    }
+  };
+
   useEffect(()=>{
     const present=id=>patrolSites.some(site=>String(site.site_id)===String(id));
-    if(randomScheduleSiteId&&!present(randomScheduleSiteId)){setRandomScheduleSiteId("");setRandomSchedule([]);setRandomScheduleDays([]);setRandomScheduleSummary(null);}
+    if(randomScheduleSiteId&&!present(randomScheduleSiteId)){setRandomScheduleSiteId("");clearRandomSchedule();}
     if(selectedSiteDetails&&!present(selectedSiteDetails.site?.site_id))setSelectedSiteDetails(null);
     if(selectedQrSiteDetails&&!present(selectedQrSiteDetails.site?.site_id))setSelectedQrSiteDetails(null);
   },[patrolSites]);
@@ -751,21 +797,20 @@ const downloadCompletedReport = async () => {
 
       {archivedHistorySites.length > 0 && <section className="analytics-table-card archived-patrol-history" aria-label="Archived patrol history">
         <h3>Archived Site History</h3>
-        <p>Historical patrol records only. Archived sites are excluded from current operations.</p>
-        <label>Archived site <select aria-label="Archived patrol history site" value={archivedHistorySiteId} onChange={event=>setArchivedHistorySiteId(event.target.value)}>
+        <p>Review completed or missed patrols for archived sites. These sites are excluded from current operations.</p>
+        <label>Archived site <select ref={archivedHistorySelect} aria-label="Archived patrol history site"
+          aria-invalid={archivedHistoryNeedsSite || undefined}
+          aria-describedby={archivedHistoryNeedsSite ? "archived-patrol-history-prompt" : undefined}
+          value={archivedHistorySiteId} onChange={(event) => {
+            setArchivedHistorySiteId(event.target.value);
+            setArchivedHistoryNeedsSite(false);
+          }}>
           <option value="">Select archived site</option>
           {archivedHistorySites.map(site=><option key={site.site_id} value={site.site_id}>{site.site_name} · Archived</option>)}
         </select></label>
-        <button type="button" disabled={!archivedHistorySiteId} onClick={()=>{
-          const site=archivedHistorySites.find(s=>String(s.site_id)===archivedHistorySiteId);if(!site)return;
-          setSelectedMissedHistorySite({...site,upcoming_patrols:[]});setMissedHistoryModalOpen(true);setMissedHistoryType("all");setMissedHistoryFrom("");setMissedHistoryTo("");setMissedHistoryPointId("");
-          loadMissedHistory({siteId:site.site_id,from:"",to:"",type:"all"});
-        }}>Missed Patrol History</button>
-        <button type="button" disabled={!archivedHistorySiteId} onClick={()=>{
-          const site=archivedHistorySites.find(s=>String(s.site_id)===archivedHistorySiteId);if(!site)return;
-          setSelectedCompletedHistorySite({...site,upcoming_patrols:[]});setCompletedHistoryModalOpen(true);setCompletedHistoryType("all");setCompletedHistoryStatus("all");setCompletedHistoryFrom("");setCompletedHistoryTo("");setCompletedHistoryPointId("");
-          loadCompletedHistory({siteId:site.site_id,type:"all",status:"all"});
-        }}>Completed Patrol History</button>
+        <button type="button" onClick={() => openArchivedPatrolHistory("missed")}>Missed Patrol History</button>
+        <button type="button" onClick={() => openArchivedPatrolHistory("completed")}>Completed Patrol History</button>
+        {archivedHistoryNeedsSite && <p id="archived-patrol-history-prompt" role="alert">Select an archived site to view its patrol history.</p>}
       </section>}
       <section className="analytics-table-card random-schedule-viewer">
         <div className="random-schedule-heading">
@@ -778,31 +823,37 @@ const downloadCompletedReport = async () => {
         <div className="random-schedule-filters">
           <label>
             <span>Site</span>
-            <select value={randomScheduleSiteId} onChange={(event) => setRandomScheduleSiteId(event.target.value)}>
+            <select value={randomScheduleSiteId} onChange={(event) => {
+              setRandomScheduleSiteId(event.target.value);
+              clearRandomSchedule();
+            }}>
               <option value="">Select Site</option>
               {patrolSites.map((site) => <option key={site.site_id} value={site.site_id}>{site.site_name}</option>)}
             </select>
           </label>
           <label>
             <span>Date</span>
-            <input type="date" value={randomScheduleDate} onChange={(event) => setRandomScheduleDate(event.target.value)} />
+            <input type="date" value={randomScheduleDate} onChange={(event) => {
+              setRandomScheduleDate(event.target.value);
+              clearRandomSchedule();
+            }} />
           </label>
-          <button type="button" onClick={loadRandomSchedule} disabled={randomScheduleLoading}>
-            {randomScheduleLoading ? "Loading..." : "View Schedule"}
+          <button type="button" onClick={() => runRandomScheduleAction("view")} disabled={Boolean(randomScheduleAction)}>
+            {randomScheduleAction === "view" ? "Loading..." : "View Schedule"}
           </button>
-          <button type="button" onClick={() => openRandomSchedulePdf(false)} disabled={!randomScheduleDays.length}>Print / Preview PDF</button>
-          <button type="button" onClick={() => openRandomSchedulePdf(true)} disabled={!randomScheduleDays.length}>Download PDF</button>
+          <button type="button" onClick={() => runRandomScheduleAction("preview")} disabled={!canOpenRandomSchedulePdf || Boolean(randomScheduleAction)}>Print / Preview PDF</button>
+          <button type="button" onClick={() => runRandomScheduleAction("download")} disabled={!canOpenRandomSchedulePdf || Boolean(randomScheduleAction)}>Download PDF</button>
         </div>
-        {randomScheduleMessage && <p className="random-schedule-message">{randomScheduleMessage}</p>}
-        {randomScheduleSummary && randomScheduleDays.length > 0 && (
+        {randomScheduleMessage && <p className="random-schedule-message" role="status">{randomScheduleMessage}</p>}
+        {canOpenRandomSchedulePdf && (
           <div className="random-schedule-metadata-wrap">
             <div className="random-schedule-metadata">
-              <span><strong>Configured daily patrols:</strong> {randomScheduleSummary.configured}</span>
-              <span><strong>Generated:</strong> {randomScheduleSummary.generated}</span>
-              <span><strong>Schedule type:</strong> {randomScheduleSummary.type === "partial_first_day" ? "Partial first day" : "Full day"}</span>
+              <span><strong>Configured daily patrols:</strong> {Number(randomSchedule.configured_daily_patrols || 0)}</span>
+              <span><strong>Generated:</strong> {Number(randomSchedule.generated_count || 0)}</span>
+              <span><strong>Schedule type:</strong> {randomSchedule.schedule_type === "partial_first_day" ? "Partial first day" : "Full day"}</span>
             </div>
             <div className="random-schedule-point-summary">
-              {randomScheduleDays.map((day) => (
+              {randomSchedule.days.map((day) => (
                 <div key={day.day_id}>
                   <strong>{day.point_name}</strong>
                   <span>{day.configured_count}/day configured · {day.generated_count} generated · {day.generation_type === "partial_first_day" ? "Partial first day" : "Full day"}</span>
@@ -811,12 +862,12 @@ const downloadCompletedReport = async () => {
             </div>
           </div>
         )}
-        {randomSchedule.length > 0 && (
+        {randomSchedule?.occurrences.length > 0 && (
           <div className="random-schedule-table-wrap">
             <table>
               <thead><tr><th>Patrol Point</th><th>Type</th><th>Scheduled</th><th>Status</th><th>Completed</th><th>Delay</th><th>Guard</th></tr></thead>
               <tbody>
-                {randomSchedule.map((occurrence) => (
+                {randomSchedule.occurrences.map((occurrence) => (
                   <tr key={occurrence.occurrence_id}>
                     <td>{occurrence.point_name}</td>
                     <td>Random</td>
@@ -936,6 +987,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
                 <div
   className="system-status-card"
   onClick={() =>
+    site.last_patrol &&
     setSelectedLastPatrol({
       site_id: site.site_id,
       site_code: site.site_code,
@@ -1640,23 +1692,24 @@ shift_label: patrol.shift_label,
 )}
 
 {selectedSiteDetails && (
-  <div className="report-modal-overlay">
-    <div className="report-modal">
+  <div className="report-modal-overlay patrol-points-modal-overlay">
+    <div className="report-modal patrol-points-modal" role="dialog" aria-labelledby="patrol-points-modal-title">
       <div className="report-modal-header">
-        <h2>
+        <h2 id="patrol-points-modal-title">
           {selectedSiteDetails.site.site_code} |{" "}
           {selectedSiteDetails.site.site_name}
         </h2>
 
         <button
           type="button"
+          aria-label="Close patrol points"
           onClick={() => setSelectedSiteDetails(null)}
         >
           ✕
         </button>
       </div>
 
-      <div style={{ padding: "20px" }}>
+      <div className="patrol-points-modal-content" tabIndex={0} role="region" aria-label="Patrol Points">
         <p style={{ color: "#9ca3af" }}>
           {selectedSiteDetails.site.site_location} ·{" "}
           {selectedSiteDetails.site.site_status}
@@ -2598,11 +2651,7 @@ cursor: "pointer",
         </p>
 
         <div className="analytics-table-card">
-          <h3>
-            {selectedHistoryPatrol.original_operational_outcome === "MISSED"
-              ? "Missed Patrol Details"
-              : "Completed Patrol Details"}
-          </h3>
+          <h3>Completed Patrol Details</h3>
 
           <p>
             <strong>Checkpoint:</strong>{" "}
