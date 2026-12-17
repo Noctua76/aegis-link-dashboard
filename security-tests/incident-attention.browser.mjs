@@ -86,6 +86,15 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
    await button.setTimeout(6000).click();
  };
  const row = async id => {await page.waitForSelector('#incident-row-'+id,{visible:true,timeout:6000});await page.click('#incident-row-'+id);await waitText('.li-detail-head','SYN-'+id);};
+ const activateRow = async (id, key) => {
+   const selector='#incident-row-'+id;
+   await page.waitForSelector(selector,{visible:true,timeout:6000});
+   await page.focus(selector);
+   await page.keyboard.press(key);
+ };
+ const waitDetailFocus = id => page.waitForFunction(id=>
+   document.activeElement===document.querySelector('.li-detail-head h2') &&
+   document.querySelector('.li-detail-head p')?.textContent.includes('SYN-'+id), {timeout:6000},id);
  const view = async value => {
    await page.click(`.li-tabs button:nth-child(${value})`);
    await page.waitForSelector('.li-tabs button:nth-child('+value+')[aria-pressed="true"]');
@@ -109,7 +118,22 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  assert.equal(await page.$eval('.li-queue ul',e=>e.children.length),1);
  await click('Clear filters');
  await view(5);await waitText('.li-panel','Synthetic Office');await snap('site-status-1440');
- await view(3);await row(5);await page.waitForSelector('.li-investigation textarea');
+ await view(3);
+ holdFeed=true;
+ await activateRow(5,'Enter');
+ await page.waitForFunction(()=>document.activeElement?.classList.contains('li-detail'),{timeout:6000});
+ const focusDeadline=Date.now()+5000;
+ while(!release&&Date.now()<focusDeadline)await new Promise(resolve=>setTimeout(resolve,10));
+ assert.equal(typeof release,'function');
+ holdFeed=false;release();release=null;
+ await waitDetailFocus(5);
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('.li-investigation input')),true);
+ await activateRow(4,'Space');
+ await waitDetailFocus(4);
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('.li-investigation input')),true);
+ await row(5);await page.waitForSelector('.li-investigation textarea');
  await page.type('.li-investigation textarea','Retained draft five');
  await page.waitForSelector('.resolve-button:not(:disabled)');
  await row(4);await page.type('.li-investigation textarea','Independent draft four');
@@ -172,8 +196,16 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
 
  for (const width of [320,390,1440]) {
    await page.setViewport({width,height:900});await view(1);await waitText('.li-queue ul','SYN-2');
-   if(width<850){await row(2);await page.waitForFunction(()=>document.activeElement===document.querySelector('.li-detail-head h2'));
-    await click('Back to queue');await page.waitForFunction(()=>document.activeElement?.id==='incident-row-2');}
+   if(width<850){
+     await activateRow(2,width===320?'Enter':'Space');
+     await waitDetailFocus(2);
+     await page.keyboard.press('Tab');
+     assert.equal(await page.evaluate(()=>document.activeElement?.textContent.trim()),'Back to queue');
+     await page.keyboard.press('Enter');
+     await page.waitForFunction(()=>document.activeElement?.id==='incident-row-2',{timeout:6000});
+     await page.keyboard.press('Tab');
+     assert.equal(await page.evaluate(()=>document.activeElement?.id),'incident-row-1');
+   }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    if(width!==1440)await snap('open-'+width);
  }
@@ -193,7 +225,8 @@ test('full App: persistent accurate attention across lifecycle, filters, navigat
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  assert.equal(calls.filter(c=>c.path==='/incidents/live').length,0);
  assert.equal(maximumInFlight,1);
- console.log(JSON.stringify({scopedCompanies:2,submissions:submissions.length,monitoringCalls:calls.filter(c=>c.path==='/incidents/site-monitoring').length,
+ console.log(JSON.stringify({keyboardFocus:['desktop Enter','desktop Space','Tab into investigation','mobile 320/390 return and Tab'],
+   scopedCompanies:2,submissions:submissions.length,monitoringCalls:calls.filter(c=>c.path==='/incidents/site-monitoring').length,
    maximumInFlight,externalRequests:external.length,pageErrors:errors.length,providerDispatch:0}));
  }finally{releaseResolution?.();release?.();releaseReport?.();await browser?.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
 });

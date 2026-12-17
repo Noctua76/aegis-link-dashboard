@@ -88,9 +88,10 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
   const queryRef = useRef(query);
   queryRef.current = query;
   const detailTitle = useRef(null);
+  const detailPanel = useRef(null);
   const queueTitle = useRef(null);
   const focusRow = useRef(null);
-  const pendingFocus = useRef(false);
+  const pendingFocus = useRef(null);
   const [detailOnly, setDetailOnly] = useState(false);
   const [drafts, setDrafts] = useState(() => Object.fromEntries(
     Object.entries(draftStore.entries).map(([id, entry]) => [id, entry.status === 'pending'
@@ -237,17 +238,23 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
     }
   }, [query.direct, query.view, query.focus, selectedVersion, waitingForReceipt]);
 
-  useEffect(() => {
-    if (!id || !pendingFocus.current && !query.direct) return;
-    pendingFocus.current = false;
-    if (window.matchMedia('(max-width: 850px)').matches) {
+  useLayoutEffect(() => {
+    if (!id) return;
+    const selection = pendingFocus.current?.id === id ? pendingFocus.current : null;
+    if (!selection && !query.direct) return;
+    pendingFocus.current = null;
+    const mobile = window.matchMedia('(max-width: 850px)').matches;
+    if (mobile) {
       setDetailOnly(true);
-      requestAnimationFrame(() => detailTitle.current?.focus());
+      detailTitle.current?.focus();
+    } else if (selection?.keyboard && document.activeElement === detailPanel.current) {
+      detailTitle.current?.focus();
     }
   }, [id, query.direct]);
 
   function selectView(view) {
     if (query.view === view && !query.focus) return;
+    pendingFocus.current = null;
     if (view === 'resolved' || query.view === 'resolved' || view === 'sites') setSearchText('');
     setDetailOnly(false);
     setNotice('');
@@ -255,18 +262,22 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
     onQuery({...defaultIncidentQuery, view, search:preserve ? query.search : '', site:preserve ? query.site : ''});
   }
 
-  function selectRow(row) {
-    pendingFocus.current = true;
+  function selectRow(row, keyboard) {
+    const mobile = window.matchMedia('(max-width: 850px)').matches;
     focusRow.current = row.id;
     if (query.focus === row.id) {
-      setDetailOnly(true);
-      requestAnimationFrame(() => detailTitle.current?.focus());
+      if (mobile) setDetailOnly(true);
+      if (keyboard || mobile) (detailTitle.current || detailPanel.current)?.focus();
     } else {
+      pendingFocus.current = {id:row.id, keyboard};
+      // The focused row may unmount while its details are fetched.
+      if (keyboard) detailPanel.current?.focus({preventScroll:true});
       onQuery({...query, focus:row.id, direct:false});
     }
   }
 
   function goBack() {
+    pendingFocus.current = null;
     setDetailOnly(false);
     if (query.direct) {
       setSearchText('');
@@ -279,6 +290,7 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
   }
 
   function setFilter(changes) {
+    pendingFocus.current = null;
     setDetailOnly(false);
     onQuery({...query, ...changes, offset:0, focus:null, direct:false});
   }
@@ -487,7 +499,7 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
           {page.total ? 'There are no incidents on this page.' : 'No incidents match the current filters.'}
         </p>}
         <ul className="li-rows">{rows.map(row => <li key={row.id}><button type="button" id={`incident-row-${row.id}`}
-          className="li-row" aria-current={row.id === query.focus ? 'true' : undefined} onClick={() => selectRow(row)}>
+          className="li-row" aria-current={row.id === query.focus ? 'true' : undefined} onClick={event => selectRow(row, event.detail === 0)}>
           <span><strong>{row.site_name}</strong><small>{reference(row)} · {row.guard_name || 'Unknown guard'}</small></span>
           <span><IncidentBadge status={row.status}/><small>{row.priority || 'Priority unavailable'} · {incidentTime(
             row.status === 'resolved' ? row.resolved_at : row.triggered_at, timezone)}</small></span>
@@ -497,7 +509,7 @@ export default function LiveIncidents({scope, session, company, draftStore, quer
           <button type="button" disabled={page.next === null} onClick={() => onQuery({...query, offset:page.next, focus:null, direct:false})}>Next</button>
         </div>}
       </section>
-      <section className="li-panel li-detail" data-status={incident?.status} aria-label="Selected incident">
+      <section ref={detailPanel} tabIndex={-1} className="li-panel li-detail" data-status={incident?.status} aria-label="Selected incident">
         {incident && !feed?.denied ? renderDetails(incident) : query.focus
           ? <div className="li-empty"><p role="status">{queueState === 'loading' ? 'Loading incident…' : 'Unable to confirm this incident.'}</p>
             <button type="button" onClick={goBack}>Back to queue</button></div>
