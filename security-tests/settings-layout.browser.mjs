@@ -266,9 +266,19 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     assert.ok(dialogs.some(message=>message.includes('The site will remain inactive until you activate it.')));
     await click('All Current · 40');
     await category('alerts');
+    await page.evaluate(()=>{
+      const buttons=document.querySelectorAll('[data-settings-panel="alerts"]:not([hidden]) button');
+      [...buttons].find(button=>button.textContent.trim()==='Send Test Alert')?.scrollIntoView({block:'center'});
+    });
     await Promise.all([
       page.waitForRequest(request=>request.method()==='GET' && request.url()==='http://synthetic-api.invalid/settings/test-alerts/synthetic-test',{timeout:10000}),
-      (async()=>{await click('Send Test Alert');await category('guards');})(),
+      (async()=>{
+        await click('Send Test Alert');
+        await page.waitForFunction(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')]
+          .some(button=>button.disabled&&/Sending|Verifying delivery/.test(button.textContent)),
+        {timeout:5000});
+        await category('guards');
+      })(),
     ]);
     await until(()=>releaseAlert);
     await category('alerts');
