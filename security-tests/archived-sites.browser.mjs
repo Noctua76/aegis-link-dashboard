@@ -1,3 +1,4 @@
+import {fixturePage, makeIncident} from './live-incidents-fixture.mjs';
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import os from 'node:os';import path from 'node:path';import {createRequire} from 'node:module';import {fileURLToPath} from 'node:url';import {createServer} from 'vite';
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=process.env.AEGIS_ARCHIVE_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_ARCHIVE_SCREENSHOTS,baseline=process.env.AEGIS_ARCHIVE_BASELINE==='1';
@@ -23,7 +24,10 @@ test('archived sites are excluded from live cards and operational selectors whil
  else if(u.pathname==='/sites')data={status:'ok',sites:u.searchParams.has('include_archived')?sites:visible};
  else if(u.pathname==='/settings/sites')data={status:'ok',sites};
  else if(u.pathname==='/patrols/sites')data={status:'ok',sites,archived_history_sites:sites.filter(s=>s.status==='archived')};
- else if(u.pathname==='/incidents/site-monitoring')data={status:'ok',cards:sites.map(s=>({siteId:s.id,title:s.name,site:s.name,site_status:s.status,status:s.status==='active'?'active':'inactive',guard:'Synthetic Guard',priority:'High',incidentDbId:s.id,incidentId:'SYN-'+s.id})),open_incident_counts:{active:baseline?2:1,in_progress:1}};
+ else if(u.pathname==='/incidents/site-monitoring')data={status:'ok',cards:sites.map(s=>({siteId:s.id,title:s.name,site:s.name,site_status:s.status,status:s.status==='active'?'active':'inactive',guard:'Synthetic Guard',priority:'High',incidentDbId:s.id,incidentId:'SYN-'+s.id})),open_incident_counts:{active:baseline?2:1,in_progress:1},
+  workspace:fixturePage(u,visible.filter(site=>site.status==='active').map(site=>makeIncident(site.id,'active',site)),sites)};
+ else if(u.pathname==='/incidents/history')data={status:'ok',history:fixturePage(u,
+  tenant===1?[makeIncident(99,'resolved',sites.find(site=>site.id===3))]:[],sites)};
  else if(u.pathname==='/dashboard/metrics')data={activeIncidents:2,alertsToday:2,responseTime:'10s',guardsOnDuty:1};
  else if(u.pathname==='/dashboard/incident-timeline')data={status:'normal'};
  else if(u.pathname==='/analytics/sites')data={status:'ok',sites:sites.filter(s=>s.status==='active'),days:7};
@@ -40,7 +44,13 @@ test('archived sites are excluded from live cards and operational selectors whil
   await nav(name);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,name+' overflow');
   if(!baseline){
    if(name==='Dashboard'){assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived'));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');}
-   if(name==='Live Incidents'){assert.ok(!(await page.$$eval('.incident-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));}
+   if(name==='Live Incidents'){
+      await page.waitForSelector('.li-row');
+      assert.ok(!(await page.$eval('.li-queue',e=>e.textContent)).includes('Archived Synthetic'));
+      await page.evaluate(()=>[...document.querySelectorAll('.li-tabs button')].find(e=>e.textContent==='Resolved').click());
+      await page.waitForSelector('#incident-row-99');
+      assert.match(await page.$eval('#incident-row-99',e=>e.textContent),/Archived Synthetic/);
+    }
    if(name==='Patrols'){assert.ok(!(await page.$$eval('.patrol-site-sections',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));assert.ok(!(await page.$eval('.random-schedule-viewer',e=>e.textContent)).includes('Archived Synthetic'));assert.ok(await page.$('.archived-patrol-history'));assert.ok((await page.$eval('select[aria-label="Archived patrol history site"]',e=>e.textContent)).includes('Archived Synthetic'));}
    if(name==='Settings'){const values=await page.$$eval('select',es=>es.filter(e=>!e.closest('.patrol-corrections-card')).map(e=>({label:e.getAttribute('aria-label'),text:e.textContent})));assert.ok(values.filter(v=>v.label==='Assign guard to site').every(v=>!v.text.includes('Archived Synthetic')));}
    if(name==='Event Logs')assert.ok((await page.$$eval('button',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'),'Historical Event Logs site tab');

@@ -16,7 +16,7 @@ test('every report data field is escaped, with no inline event handlers or untru
  assert.ok(!html.includes('onclick='));
  assert.match(html,/default-src 'none'/); assert.match(html,/connect-src 'none'/);
  assert.match(html,/script-src 'nonce-0123456789abcdef'/);
- assert.match(fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8'),/sandbox="allow-scripts allow-modals"/);
+ assert.match(fs.readFileSync(new URL('../src/pages/LiveIncidents.jsx',import.meta.url),'utf8'),/sandbox="allow-scripts allow-modals"/);
  assert.throws(()=>createIncidentReportHtml(fixture(),{},'',"\"bad"));
 });
 
@@ -26,7 +26,8 @@ test('Additional Guard Information is presentation-only; guard_notes value and e
  assert.match(html,/<strong>Additional Guard Information:<\/strong>/);
  assert.ok(html.includes(escapeReportText(value)));
  assert.ok(!html.includes('<strong>Guard Notes:</strong>'));
- const app=fs.readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
- assert.match(app,/placeholder="Additional information obtained during communication with the guard\."/);
- assert.match(app,/guard_notes: form.guard_notes \|\| ""/);
+ const app=fs.readFileSync(new URL('../src/pages/LiveIncidents.jsx',import.meta.url),'utf8');
+ assert.match(app,/Additional information obtained during communication with the guard\./);
+ assert.match(app,/guard_notes:''/);
+ assert.match(app,/return \{\.\.\.form, supervisor_notified:true, guard_contacted:true, residence_contacted:true\}/);
 });

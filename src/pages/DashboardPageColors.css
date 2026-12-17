@@ -1,7 +1,7 @@
 /* Existing Settings Workspace, Operations Console and Operational Analytics colors. */
 :is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page,
   .dashboard-overview, .guard-ops, .shift-reports-page, .patrols-page, .system-status-page,
-  .site-analytics, .settings-workspace) {
+  .site-analytics, .settings-workspace, .live-incidents) {
   --dashboard-page-panel: #0d1015;
   --dashboard-page-card: #151b23;
   --dashboard-page-table: #111827;
