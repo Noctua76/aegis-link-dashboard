@@ -172,9 +172,13 @@
 .guards-page .guard-card:hover,
 .sites-page .site-card:hover { border-color: var(--dashboard-page-hover-border); }
 
-.guards-page .location-card > :is(.current-session-card, .previous-session-list),
+.guards-page .location-card > :is(.current-session-card, .previous-session-list) {
+  outline: 1px solid var(--dashboard-page-control-border);
+  outline-offset: -1px;
+}
+
 .patrols-page .patrol-summary-grid > .system-status-card {
-  border: 1px solid var(--dashboard-page-control-border);
+  border-color: var(--dashboard-page-control-border);
 }
 
 .event-logs-page .coverage-summary-block hr,
