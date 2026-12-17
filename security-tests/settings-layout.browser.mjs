@@ -15,6 +15,11 @@ const records=Array.from({length:40},(_,i)=>({id:i+1,full_name:`Synthetic Person
 const sites=records.map(r=>({id:r.id,name:`Synthetic Site ${r.id}`,site_code:`SYN-${r.id}`,location:'Synthetic location',status:r.id===40?'archived':r.id===39?'inactive':r.id===38?'unknown':'active',required_shifts:3}));
 const services={web_app:{status:'operational'},backend_api:{status:'operational',message:'Synthetic backend message'},sms_gateway:{status:'degraded',configured:true,tenant_operation:{last_failure_at:'2026-11-29T10:00:00Z'}},voice_calls:{status:'unknown',configured:false},database:{status:'operational',server_time:'2026-11-29T10:00:00Z'}};
 const roles=records.map(r=>({id:r.id,code:r.id===1?'system_owner':`synthetic_${r.id}`,name:r.id===1?'System Owner':`Synthetic Role ${r.id}`,is_active:true,user_count:2,permissions:['sites.view']}));
+const occurrence={
+  occurrence_key:'synthetic-occurrence-1', point_name:'Synthetic Checkpoint', guard_name:'Synthetic Guard',
+  scheduled_at:'2026-12-17T05:30:00Z', original_operational_outcome:'MISSED', final_interpreted_value:'LATE',
+  corrections:[{id:1,original_value:'MISSED',corrected_value:'LATE',reason:'Synthetic reviewed result',corrected_by_name:'Synthetic Owner'}],
+};
 
 test('Settings synthetic browser acceptance: layout, modals, permissions and unchanged transports', {timeout:120000}, async()=>{
  const entry=`import React from 'react';import{createRoot}from'react-dom/client';import Settings from '/src/pages/Settings.jsx';import '/src/index.css';import '/src/App.css';
@@ -23,6 +28,7 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
  const server=await createServer({cacheDir,root:process.env.AEGIS_SETTINGS_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'settings-synthetic',resolveId(id){if(id==='/__settings-entry.jsx')return id;},load(id){if(id==='/__settings-entry.jsx')return entry;},configureServer(s){s.middlewares.use('/__settings',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__settings',`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;background:#101010;color:#eee;font-family:Arial,sans-serif}#root{padding:24px;max-width:1440px;margin:auto;box-sizing:border-box}</style></head><body><main id="root"></main><script type="module" src="/__settings-entry.jsx"></script></body></html>`));});}}]});
  const checks=[];const record=name=>checks.push(name);
  let browser;const calls=[],external=[],errors=[],dialogs=[],responses=[];let origin;let historyMode='verified',historyVerification='current';let configMode='ok',configCompanyMismatch=false,holdConfig=false,releaseConfig;let siteMode='loading',releaseSites,restoredSite=false,releaseAlert;let guardActive=true,failToggle=false,failGuard=false,delayReset=false,failReset=false,delayCreate=false,failCreate=false,releaseReset,releaseCreate;
+ let roleCount=3,occurrences=[occurrence];
  try{
   await server.listen();origin=`http://127.0.0.1:${server.httpServer.address().port}`;
   browser=await puppeteer.launch({executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:'dark'}]);
@@ -74,8 +80,9 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
    }
    else if(url.pathname==='/admin/users')data.users=records;
    else if(/^\/admin\/users\/\d+$/.test(url.pathname))data.user=records.find(r=>r.id===Number(url.pathname.split('/').at(-1)));
-   else if(url.pathname==='/admin/roles')data.roles=roles;
+   else if(url.pathname==='/admin/roles')data.roles=roles.slice(0,roleCount);
    else if(url.pathname==='/admin/roles/permissions')data.permissions=[];
+   else if(url.pathname==='/admin/patrol-corrections/occurrences')data.occurrences=occurrences;
    else if(url.pathname==='/system/status/tenant')data={services,scope:'tenant',company_id:r.headers().authorization==='Bearer SYNTHETIC-TENANT-2'?2:1,platform:[{name:'push_notifications',configured:true,status:'operational'}],tenant:r.headers().authorization==='Bearer SYNTHETIC-TENANT-2'?[]:[{name:'push_notifications',status:'degraded',active_subscriptions:3,subscribed_guards:2,last_subscription_seen:'2026-11-29T08:00:00Z',last_success_at:'2026-11-29T09:00:00Z',last_failure_at:'2026-11-29T10:00:00Z'}],checked_at:'2026-11-29T10:00:00Z',response_time_ms:42};
    else if(url.pathname==='/admin/temporary-access')data.temporary_access=[{group_id:'SYNTHETIC-PREVIEW',label:'Synthetic Preview',company_name:'Synthetic Company',site_name:'Synthetic Site',status:'expired',dashboard:{username:'synthetic.preview',status:'expired',status_reason:'Synthetic expiry'}}];
    else if(url.pathname==='/settings/alert-configuration')data={status:'ok',sms:{enabled_count:1,recipients_count:1},voice:{enabled_count:1,recipients_count:1},escalation:{order:'SMS and Voice in parallel'},last_test:{sms:{status:'completed'},voice:{status:'completed'},tested_at:'2026-12-16T19:26:00Z'}};
@@ -171,11 +178,13 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     const tabs=['alerts','sites','guards','users','system','owner'];
     const artAnchors=['Notifications','Add Site','Guard Sessions','Role Management','System Integrations','Patrol Corrections'];
     const activeArt='.settings-workspace-panel:not([hidden]) .settings-illustration';
-    const rolesShown=amount=>page.$$eval('.role-management-row',(rows,n)=>rows.forEach((row,i)=>{
-      row.style.display=i<n?'':'none';
-    }),amount);
-    await page.waitForFunction(()=>document.querySelectorAll('.role-management-row').length===40);
+    const rolesShown=async amount=>{
+      roleCount=amount;
+      await page.waitForFunction(n=>document.querySelectorAll('.role-management-row').length===n,{timeout:10000},amount);
+    };
     await rolesShown(3);
+    assert.equal(await page.$('#preview-role-growth'),null);
+    const artModes=[];
     for(const id of tabs){
       await category(id);
       assert.deepEqual(await page.$$eval('[data-settings-panel]:not([hidden])',es=>es.map(e=>e.dataset.settingsPanel)),[id]);
@@ -183,21 +192,33 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
         const grid=e.parentElement.parentElement,img=e.querySelector('img');
         const height=grid.getBoundingClientRect().height, scrollHeight=document.documentElement.scrollHeight;
         const gap=e.clientHeight,visible=img.getClientRects().length>0;
+        const area=e.getBoundingClientRect(), bitmap=img.getBoundingClientRect(), style=getComputedStyle(img);
+        const fillsArea=['left','top','width','height'].every(key=>Math.abs(area[key]-bitmap[key])<1);
+        const fit=style.objectFit, blend=style.mixBlendMode, opacity=style.opacity, mask=style.maskImage;
         e.style.display='none';
         const unchanged=height===grid.getBoundingClientRect().height && scrollHeight===document.documentElement.scrollHeight;
         e.style.removeProperty('display');
         return { theme:e.dataset.theme, index:[...grid.children].indexOf(e.parentElement),
           anchor:e.previousElementSibling.querySelector('h2,h3')?.textContent,
-          unchanged,gap,visible, alt:img.alt, accessibility:e.getAttribute('aria-hidden') };
+          unchanged,gap,visible,fillsArea,fit,blend,opacity,mask,
+          alt:img.alt, accessibility:e.getAttribute('aria-hidden'), decorative:getComputedStyle(e).pointerEvents==='none' };
       });
       assert.equal(art.theme,id);
       assert.equal(art.index,id==='system'?0:1);
       assert.ok(art.anchor.includes(artAnchors[tabs.indexOf(id)]));
       assert.ok(art.unchanged,'Decoration does not grow the grid or page');
-      assert.equal(art.visible,art.gap>=64);
+      assert.equal(art.visible,art.gap>=56);
       assert.equal(art.alt,'');
       assert.equal(art.accessibility,'true');
-      if(art.visible)await page.waitForFunction(s=>document.querySelector(s+' img').naturalWidth===1199,{},activeArt);
+      assert.equal(art.decorative,true);
+      if(art.visible){
+        assert.ok(art.fillsArea && art.fit==='cover' && art.blend==='lighten');
+        assert.match(art.mask,/linear-gradient.*linear-gradient/);
+        assert.equal(art.opacity,({sites:'0.96',owner:'0.94'})[id]||'0.87');
+        const width=id==='owner'?2164:2172;
+        await page.waitForFunction((s,w)=>document.querySelector(s+' img').naturalWidth===w,{},activeArt,width);
+      }
+      artModes.push({tab:id,gap:art.gap,visible:art.visible,fillsArea:art.fillsArea});
       if(output){
         await mkdir(output,{recursive:true});
         await page.evaluate(()=>scrollTo(0,0));
@@ -221,9 +242,9 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     const initialGap=await gap();
     assert.ok(initialGap>=128,'Synthetic Users card leaves measurable free space');
     await capture('graphic-users-initial');
-    for(let shown=4;shown<=16 && await gap()>235;shown++)await rolesShown(shown);
+    await rolesShown(12);
     const smallerGap=await gap();
-    assert.ok(smallerGap>=64 && smallerGap<initialGap,'Longer Roles card shrinks the illustration');
+    assert.ok(smallerGap>=56 && smallerGap<initialGap,'Longer Roles card shrinks the illustration');
     await capture('graphic-users-smaller');
     await rolesShown(40);
     assert.equal(await page.$eval(activeArt+' img',img=>img.getClientRects().length),0);
@@ -244,7 +265,29 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     await page.$eval(activeArt+' img',(img,src)=>{img.src=src;img.hidden=false;},originalArt);
     await showUsers(40);
     await rolesShown(40);
-    record('SET-G01–G10: anchor and scope, shrink/hide/restore, print/mobile/tablet, failed image and invariant page geometry');
+    await category('owner');
+    const ownerGap=await gap();
+    assert.ok(ownerGap>=56,'Owner Tool columns have a synthetic decoration slot');
+    await page.select('.patrol-corrections-filter-grid select','1');
+    await click('Load Occurrences');
+    await page.waitForSelector('.patrol-corrections-workspace select');
+    const withOccurrences=await gap();
+    assert.ok(withOccurrences<ownerGap,'Loading occurrences uses the decoration slot');
+    await capture('graphic-owner-occurrences-loaded');
+    await page.select('.patrol-corrections-workspace select',occurrence.occurrence_key);
+    await page.waitForSelector('.patrol-correction-original-record');
+    assert.equal(await page.$eval(activeArt+' img',img=>img.getClientRects().length),0);
+    await capture('graphic-owner-occurrence-selected');
+    occurrences=[];
+    await click('Load Occurrences');
+    await page.waitForSelector('.patrol-corrections-workspace',{hidden:true});
+    const restoredOwnerGap=await gap();
+    assert.ok(restoredOwnerGap>=56,'Owner illustration returns when occurrences clear');
+    await capture('graphic-owner-occurrences-cleared');
+    console.log('AEGIS_SETTINGS_GRAPHIC_LAYOUT '+JSON.stringify({artModes,
+      users:{initialGap,smallerGap,hidden:true,restoredGap:initialGap},
+      owner:{initialGap:ownerGap,withOccurrences,hiddenWithOriginalRecord:true,restoredGap:restoredOwnerGap}}));
+    record('Integrated graphics cover the free area, shrink with roles and patrol occurrences, hide in print and one-column layouts, and preserve page geometry and access');
 
     await page.setViewport({width:390,height:844});
     await category('sites');
