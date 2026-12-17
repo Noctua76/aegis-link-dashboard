@@ -159,8 +159,10 @@ test('archived sites are excluded from live cards and operational selectors whil
    assert.match(await page.$eval('.report-modal',element=>element.textContent),/Completed Patrol Details.*Synthetic completed checkpoint/s);
    await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},scanLocation.label);
    assert.doesNotMatch(await page.$eval('.report-modal',element=>element.textContent),/Site Address|Different synthetic site address/);
-   assert.equal(await page.$eval('.report-modal a',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
-   assert.equal(await page.$eval('.report-modal a',element=>element.textContent),'View Recorded GPS');
+   assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+   assert.equal(await page.$eval('.last-patrol-gps-link',element=>element.textContent),'View Recorded GPS');
+   assert.deepEqual(await page.$eval('.last-patrol-geocode-credit',element=>[element.textContent,element.href]),
+    ['© OpenStreetMap contributors','https://www.openstreetmap.org/copyright']);
    assert.ok(await page.$eval('.patrol-summary-grid button:focus-visible',element=>getComputedStyle(element).outlineWidth==='2px'));
    if(width===390)await snapCompact('last-patrol-'+width,'.report-modal');
    await page.click('.report-modal-header button');
@@ -173,7 +175,8 @@ test('archived sites are excluded from live cards and operational selectors whil
      scanLocation=location;
      await viewModal('Last Patrol');
      await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},label);
-     assert.equal(await page.$eval('.report-modal a',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+     assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
+     assert.equal(Boolean(await page.$('.last-patrol-geocode-credit')),location.kind==='area');
      await snapCompact('last-patrol-'+location.kind+'-390','.report-modal');
      await page.click('.report-modal-header button');
     }

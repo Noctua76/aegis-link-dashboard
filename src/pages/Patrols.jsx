@@ -122,7 +122,7 @@ const recordedLongitude = recordedCoordinate(selectedLastPatrol?.last_patrol_lon
 const recordedGpsUrl = recordedLatitude !== null && recordedLongitude !== null
   ? `https://maps.google.com/?${new URLSearchParams({ q: `${recordedLatitude},${recordedLongitude}` })}`
   : null;
-const scanLocationText = scanLocation?.scan === selectedLastPatrol ? scanLocation.label : "Location unavailable";
+const currentScanLocation = scanLocation?.scan === selectedLastPatrol ? scanLocation : null;
 
 useEffect(() => {
   const siteId = selectedLastPatrol?.site_id;
@@ -136,6 +136,7 @@ useEffect(() => {
   setScanLocation({ scan: selectedLastPatrol, label: "Looking up scan location…" });
   async function loadScanLocation() {
     let label = "Location unavailable";
+    let hasAddressData = false;
     try {
       const response = await fetch(`${API_BASE_URL}/patrols/sites/${siteId}/scans/${scanId}/location`, {
         headers: getAuthHeaders(), cache: "no-store", signal: controller.signal,
@@ -146,12 +147,13 @@ useEffect(() => {
         if (data?.status === "ok" && ["address", "area"].includes(location?.kind) &&
             typeof location.label === "string" && location.label.trim()) {
           label = location.label.trim();
+          hasAddressData = true;
         }
       }
     } catch {
       // Location lookup is optional to viewing the recorded scan itself.
     }
-    if (!controller.signal.aborted) setScanLocation({ scan: selectedLastPatrol, label });
+    if (!controller.signal.aborted) setScanLocation({ scan: selectedLastPatrol, label, hasAddressData });
   }
   void loadScanLocation();
   return () => controller.abort();
@@ -2607,7 +2609,12 @@ cursor: "pointer",
 
           <p>
             <strong>Scan Location:</strong>{" "}
-            <span className="last-patrol-scan-location" role="status">{scanLocationText}</span>
+            <span className="last-patrol-scan-location" role="status">{currentScanLocation?.label || "Location unavailable"}</span>
+            {currentScanLocation?.hasAddressData && <>
+              {" "}
+              <small><a className="last-patrol-geocode-credit" href="https://www.openstreetmap.org/copyright"
+                target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></small>
+            </>}
           </p>
 
           <p>
