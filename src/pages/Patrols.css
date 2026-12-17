@@ -8,11 +8,11 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.qr-site-modal {
+:is(.qr-site-modal, .patrol-points-modal) {
   max-height: 92dvh;
 }
 
-.qr-site-modal-content {
+:is(.qr-site-modal-content, .patrol-points-modal-content) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -20,6 +20,15 @@
   -webkit-overflow-scrolling: touch;
   padding: 20px;
   scrollbar-gutter: stable;
+}
+
+.patrol-points-modal .report-modal-header {
+  flex-shrink: 0;
+}
+
+.patrol-points-modal-content:focus-visible {
+  outline: 2px solid var(--dashboard-page-focus);
+  outline-offset: -2px;
 }
 
 .qr-site-point-list {
@@ -81,6 +90,10 @@
 .random-schedule-filters button {
   min-height: 42px;
   box-sizing: border-box;
+}
+
+.random-schedule-filters button:disabled {
+  opacity: .6;
 }
 
 .random-schedule-table-wrap {
@@ -223,29 +236,29 @@
 
 @media (max-width: 768px) {
 
-  .qr-site-modal-overlay {
+  :is(.qr-site-modal-overlay, .patrol-points-modal-overlay) {
     padding: 12px;
   }
 
-  .qr-site-modal {
+  :is(.qr-site-modal, .patrol-points-modal) {
     width: min(100%, 680px);
     height: calc(100dvh - 24px);
     max-height: calc(100dvh - 24px);
     border-radius: 14px;
   }
 
-  .qr-site-modal-content {
+  :is(.qr-site-modal-content, .patrol-points-modal-content) {
     padding: 16px 12px 20px;
   }
 
-  .qr-site-modal .report-modal-header {
+  :is(.qr-site-modal, .patrol-points-modal) .report-modal-header {
     flex: 0 0 auto;
     height: auto;
     min-height: 56px;
     padding: 10px 14px;
   }
 
-  .qr-site-modal .report-modal-header h2 {
+  :is(.qr-site-modal, .patrol-points-modal) .report-modal-header h2 {
     padding-right: 12px;
     overflow-wrap: anywhere;
   }
@@ -353,4 +366,5 @@
 .archived-patrol-history label { display:flex; align-items:center; gap:8px; min-width:0; flex-wrap:wrap; }
 .archived-patrol-history select { min-height:44px; max-width:100%; background:#111827; color:#e5e7eb; border:1px solid #374151; border-radius:8px; padding:8px; }
 .archived-patrol-history button { min-height:44px; }
+.archived-patrol-history [role="alert"] { color:#fcd34d; }
 @media(max-width:600px) { .archived-patrol-history label,.archived-patrol-history select { width:100%; } }
