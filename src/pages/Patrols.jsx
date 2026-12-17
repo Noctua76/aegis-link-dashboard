@@ -65,7 +65,7 @@ function recordedCoordinate(value, limit) {
   return /^-?\d+(?:\.\d+)?$/.test(text) && Math.abs(Number(text)) <= limit ? text : null;
 }
 
-function Patrols({ permissions = [], initialMissedScope = null, siteProfiles = [] }) {
+function Patrols({ permissions = [], initialMissedScope = null }) {
   const sessionUser = readDashboardSession()?.user || {};
   const canManagePatrols = hasDashboardPermission(
     { ...sessionUser, permissions },
@@ -80,6 +80,7 @@ function Patrols({ permissions = [], initialMissedScope = null, siteProfiles = [
   const [selectedSiteDetails, setSelectedSiteDetails] = useState(null);
   const [selectedQrSiteDetails, setSelectedQrSiteDetails] = useState(null);
   const [selectedLastPatrol, setSelectedLastPatrol] = useState(null);
+  const [scanLocation, setScanLocation] = useState(null);
   const [selectedNextPatrol, setSelectedNextPatrol] = useState(null);
   const [selectedOverduePatrol, setSelectedOverduePatrol] = useState(null);
   const [selectedHistoryPatrol, setSelectedHistoryPatrol] = useState(null);
@@ -116,14 +117,45 @@ const [randomScheduleAction, setRandomScheduleAction] = useState("");
 const [randomScheduleMessage, setRandomScheduleMessage] = useState("");
 const randomScheduleRequest = useRef(null);
 const scheduleVisible = Boolean(randomSchedule?.days.length);
-const lastPatrolAddress = selectedLastPatrol && siteProfiles.find(
-  (site) => String(site.id) === String(selectedLastPatrol.site_id)
-)?.full_address;
 const recordedLatitude = recordedCoordinate(selectedLastPatrol?.last_patrol_latitude, 90);
 const recordedLongitude = recordedCoordinate(selectedLastPatrol?.last_patrol_longitude, 180);
 const recordedGpsUrl = recordedLatitude !== null && recordedLongitude !== null
   ? `https://maps.google.com/?${new URLSearchParams({ q: `${recordedLatitude},${recordedLongitude}` })}`
   : null;
+const scanLocationText = scanLocation?.scan === selectedLastPatrol ? scanLocation.label : "Location unavailable";
+
+useEffect(() => {
+  const siteId = selectedLastPatrol?.site_id;
+  const scanId = selectedLastPatrol?.last_patrol_id;
+  if (!recordedGpsUrl || !/^[1-9]\d*$/.test(String(siteId)) || !/^[1-9]\d*$/.test(String(scanId))) {
+    setScanLocation(null);
+    return;
+  }
+
+  const controller = new AbortController();
+  setScanLocation({ scan: selectedLastPatrol, label: "Looking up scan location…" });
+  async function loadScanLocation() {
+    let label = "Location unavailable";
+    try {
+      const response = await fetch(`${API_BASE_URL}/patrols/sites/${siteId}/scans/${scanId}/location`, {
+        headers: getAuthHeaders(), cache: "no-store", signal: controller.signal,
+      });
+      if (response.ok) {
+        const data = await response.json();
+        const location = data?.location;
+        if (data?.status === "ok" && ["address", "area"].includes(location?.kind) &&
+            typeof location.label === "string" && location.label.trim()) {
+          label = location.label.trim();
+        }
+      }
+    } catch {
+      // Location lookup is optional to viewing the recorded scan itself.
+    }
+    if (!controller.signal.aborted) setScanLocation({ scan: selectedLastPatrol, label });
+  }
+  void loadScanLocation();
+  return () => controller.abort();
+}, [selectedLastPatrol, recordedGpsUrl]);
 
 useEffect(() => () => randomScheduleRequest.current?.abort(), []);
 
@@ -2574,8 +2606,8 @@ cursor: "pointer",
           <h3>Completed Patrol Details</h3>
 
           <p>
-            <strong>Site Address:</strong>{" "}
-            {(typeof lastPatrolAddress === "string" && lastPatrolAddress.trim()) || "Address not available"}
+            <strong>Scan Location:</strong>{" "}
+            <span className="last-patrol-scan-location" role="status">{scanLocationText}</span>
           </p>
 
           <p>

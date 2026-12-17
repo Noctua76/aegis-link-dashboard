@@ -1816,8 +1816,7 @@ if (menuItems.length === 0) {
         {activeMenu === "Event Logs" && canRenderMenu("Event Logs") && <EventLogs permissions={currentUser.user.permissions} />}
         {activeMenu === "Sites" && canRenderMenu("Sites") && <Sites permissions={currentUser.user.permissions} />}
         {activeMenu === "Patrols" && canRenderMenu("Patrols") && <Patrols permissions={currentUser.user.permissions}
-          key={reportIdentity} initialMissedScope={patrolInvestigation?.identity===guardDutyIdentity?patrolInvestigation:null}
-          siteProfiles={overview.sites.status === "ready" ? overview.sites.data : undefined} />}
+          key={reportIdentity} initialMissedScope={patrolInvestigation?.identity===guardDutyIdentity?patrolInvestigation:null} />}
         {activeMenu === "Shift Reports" && canRenderMenu("Shift Reports") && (
           <ShiftReports
             onUnreadCountChange={setUnreadShiftReports}
