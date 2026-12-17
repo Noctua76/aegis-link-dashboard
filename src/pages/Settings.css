@@ -2434,3 +2434,25 @@ font-size:13px;
 @media (max-width: 1050px), print {
   .settings-illustration { display: none; }
 }
+
+/* Neutral workspace surfaces use the shared Dashboard palette. */
+@media screen {
+  .settings-workspace :is(.settings-workspace-navigation, .settings-workspace-filters)
+    button:where(:not(:active):not([aria-selected="true"]):not([aria-pressed="true"])) {
+    background-color: var(--dashboard-page-control);
+    border-color: var(--dashboard-page-control-border);
+    color: var(--dashboard-page-text);
+  }
+
+  .settings-workspace :is(.settings-workspace-navigation, .settings-workspace-filters)
+    button:hover:not(:disabled):where(:not(:active):not([aria-selected="true"]):not([aria-pressed="true"])) {
+    background-color: var(--dashboard-page-hover);
+    border-color: var(--dashboard-page-hover-border);
+  }
+
+  .settings-workspace .settings-workspace-tablist button[aria-selected="true"]:not([data-settings-category="owner"]),
+  .settings-workspace .settings-workspace-filters button[aria-pressed="true"] {
+    background-color: var(--dashboard-page-selected);
+    border-color: var(--dashboard-page-selected-border);
+  }
+}

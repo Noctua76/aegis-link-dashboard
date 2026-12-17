@@ -746,8 +746,8 @@ const downloadCompletedReport = async () => {
   },[patrolSites]);
 
   return (
-    <div className="page">
-      <PageHeader title="Patrols" subtitle="Operational center for patrol points, QR codes, and patrol monitoring." />
+    <div className="page patrols-page">
+      <PageHeader divider title="Patrols" subtitle="Operational center for patrol points, QR codes, and patrol monitoring." />
 
       {archivedHistorySites.length > 0 && <section className="analytics-table-card archived-patrol-history" aria-label="Archived patrol history">
         <h3>Archived Site History</h3>

@@ -258,7 +258,7 @@ const missedLogouts = filteredLogs.filter(
 
   return (
     <div className="event-logs-page">
-      <PageHeader title="Event Logs" subtitle="Guard login, logout and shift attendance history by site." meta={<div className="eventlogs-live-clock"><span>Live Clock and Date</span><strong>{formatDateTime(now)}</strong></div>} />
+      <PageHeader divider title="Event Logs" subtitle="Guard login, logout and shift attendance history by site." meta={<div className="eventlogs-live-clock"><span>Live Clock and Date</span><strong>{formatDateTime(now)}</strong></div>} />
 
       <section className="event-site-tabs">
         <button

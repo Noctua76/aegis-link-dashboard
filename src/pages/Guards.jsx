@@ -124,7 +124,7 @@ export default function Guards({ permissions = [] }) {
 
   return (
     <div className="guards-page">
-      <PageHeader title="Guards" subtitle="Live guard coverage, assigned sites, shifts and login status." meta={<div className="live-badge">● Live Coverage</div>} />
+      <PageHeader divider title="Guards" subtitle="Live guard coverage, assigned sites, shifts and login status." meta={<div className="live-badge">● Live Coverage</div>} />
 
       <section className="guards-section">
         <h2>Active Guards Now</h2>

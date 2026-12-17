@@ -2,6 +2,9 @@
   padding: 32px;
   color: #ffffff;
 }
+@media screen {
+  .guards-page { padding-top: 0; }
+}
 
 .guards-header {
   display: flex;
