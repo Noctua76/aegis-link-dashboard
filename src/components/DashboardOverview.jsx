@@ -28,7 +28,7 @@ export default function DashboardOverview({ metrics, sites, user, ready }) {
 
   return (
     <section className="dashboard-overview" aria-label="Dashboard overview">
-      <PageHeader className="overview-header" title="Aegis Link Operations Console"
+      <PageHeader divider className="overview-header" title="Aegis Link Operations Console"
         subtitle="Live overview of incidents, personnel and sites"
         meta={ready && company && <p className="overview-context"><strong>{company}</strong>{access}</p>} />
       <section className="overview-metrics" aria-label="Operational metrics" aria-live="polite">

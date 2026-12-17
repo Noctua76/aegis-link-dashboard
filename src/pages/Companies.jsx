@@ -171,7 +171,7 @@ function Companies({ homeCompanyId, onAccessTenant }) {
 
   return (
     <section className="companies-page">
-      <PageHeader eyebrow="SYSTEM OWNER" title="Companies Management" subtitle="Create isolated tenants and their first Company Administrator." actions={<button className="companies-primary" type="button" onClick={() => { setError(""); setPrefixEdited(false); setForm(EMPTY_FORM); setShowCreate(true); }}>
+      <PageHeader divider eyebrow="SYSTEM OWNER" title="Companies Management" subtitle="Create isolated tenants and their first Company Administrator." actions={<button className="companies-primary" type="button" onClick={() => { setError(""); setPrefixEdited(false); setForm(EMPTY_FORM); setShowCreate(true); }}>
           + New Company
         </button>} />
 

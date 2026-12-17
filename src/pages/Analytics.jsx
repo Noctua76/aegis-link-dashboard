@@ -251,7 +251,7 @@ function Analytics({ token, canExport }) {
   return (
     <div className="site-analytics">
 
-      <PageHeader title="Operational Analytics" subtitle="Site-level operational intelligence and recorded historical performance." />
+      <PageHeader divider title="Operational Analytics" subtitle="Site-level operational intelligence and recorded historical performance." />
 
       <div className="analytics-toolbar">
 

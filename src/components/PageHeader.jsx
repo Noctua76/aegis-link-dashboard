@@ -1,9 +1,9 @@
 import './PageHeader.css';
 
 // A full-width title row keeps its centre independent of live metadata/actions.
-export default function PageHeader({eyebrow, title, subtitle, actions, meta, className = ''}) {
+export default function PageHeader({eyebrow, title, subtitle, actions, meta, divider = false, className = ''}) {
   return (
-    <header className={`aegis-page-header ${className}`.trim()}>
+    <header className={`aegis-page-header ${className}`.trim()} data-divider={divider || undefined}>
       <div className="aegis-page-heading">
         {eyebrow && <p className="aegis-page-eyebrow">{eyebrow}</p>}
         <h1 className="aegis-page-title">{title}</h1>

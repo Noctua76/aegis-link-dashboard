@@ -2,6 +2,9 @@
   padding: 32px;
   color: #ffffff;
 }
+@media screen {
+  .event-logs-page { padding-top: 0; }
+}
 
 .event-logs-header {
   display: flex;

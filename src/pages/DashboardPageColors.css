@@ -1,5 +1,7 @@
 /* Existing Settings Workspace, Operations Console and Operational Analytics colors. */
-:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page) {
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page,
+  .dashboard-overview, .guard-ops, .shift-reports-page, .patrols-page, .system-status-page,
+  .site-analytics, .settings-workspace) {
   --dashboard-page-panel: #0d1015;
   --dashboard-page-card: #151b23;
   --dashboard-page-table: #111827;
@@ -15,9 +17,11 @@
   --dashboard-page-text: #edf1f5;
   --dashboard-page-muted: #a3afbf;
   --dashboard-page-focus: #87b9de;
-  color: var(--dashboard-page-text);
 }
 
+:is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page) {
+  color: var(--dashboard-page-text);
+}
 :is(.companies-page, .event-logs-page, .admin-audit-page, .guards-page, .sites-page)
 .aegis-page-header h1.aegis-page-title { color: var(--dashboard-page-text); }
 
@@ -159,3 +163,93 @@
 .sites-page .site-modal::-webkit-scrollbar-track { background-color: var(--dashboard-page-panel); }
 .sites-page .site-modal::-webkit-scrollbar-thumb { background-color: var(--dashboard-page-control-border); }
 .sites-page .site-modal::-webkit-scrollbar-thumb:hover { background-color: var(--dashboard-page-hover-border); }
+
+@media screen {
+  :is(.shift-reports-page, .patrols-page, .system-status-page, .site-analytics)
+  > .aegis-page-header h1.aegis-page-title { color: var(--dashboard-page-text); }
+
+  :is(.shift-reports-page, .patrols-page, .system-status-page, .site-analytics)
+  > .aegis-page-header p.aegis-page-subtitle { color: var(--dashboard-page-muted); }
+
+  .shift-reports-page .shift-report-filters,
+  .patrols-page :is(.random-schedule-viewer, .archived-patrol-history),
+  .system-status-page :is(.system-tenant-group, .system-status-ai-note, .aegis-page-header .system-status-updated),
+  .guard-ops .guard-duty-scroll-panel {
+    background-color: var(--dashboard-page-panel);
+    border-color: var(--dashboard-page-border);
+  }
+
+  .shift-reports-page :is(.shift-report-kpis article, .shift-report-detail),
+  .patrols-page :is(.analytics-table-card:not(.random-schedule-viewer, .archived-patrol-history), .report-modal),
+  .dashboard-overview .overview-metric:not([data-tone="alert"]) {
+    background-color: var(--dashboard-page-card);
+    border-color: var(--dashboard-page-border);
+  }
+
+  .system-status-page .system-status-card {
+    background: var(--dashboard-page-card);
+    color: var(--dashboard-page-text);
+  }
+
+  .system-status-page .system-status-card:not(.status-operational, .status-degraded, .status-not_configured, .status-offline),
+  .system-status-page .system-status-details > div {
+    border-color: var(--dashboard-page-border);
+  }
+
+  .guard-ops.guard-duty-section .guard-ops-card {
+    background-color: var(--dashboard-page-card);
+  }
+
+  .shift-reports-page .shift-report-row {
+    background-color: var(--dashboard-page-card);
+    border-block-color: var(--dashboard-page-border);
+    border-right-color: var(--dashboard-page-border);
+  }
+
+  .patrols-page .random-schedule-table-wrap table {
+    background-color: var(--dashboard-page-table);
+  }
+
+  .patrols-page .random-schedule-table-wrap th {
+    background-color: var(--dashboard-page-heading);
+    color: var(--dashboard-page-muted);
+  }
+
+  .patrols-page .random-schedule-table-wrap :is(th, td) {
+    border-color: var(--dashboard-page-border);
+  }
+
+  .shift-reports-page :is(.shift-report-filters :is(input, select), .shift-report-detail-grid div, .shift-report-note),
+  .patrols-page :is(.random-schedule-filters :is(input, select), .archived-patrol-history select, .random-schedule-metadata) {
+    background-color: var(--dashboard-page-field);
+    border-color: var(--dashboard-page-border);
+    color: var(--dashboard-page-text);
+  }
+
+  .shift-reports-page :is(.shift-report-kpis span, .shift-report-filters label, .shift-report-row small,
+    .shift-report-detail-grid span, .shift-report-audit p, .shift-report-empty),
+  .patrols-page .random-schedule-heading p,
+  .system-status-page :is(.system-status-card p:not(.system-status-error), .system-status-details dt) {
+    color: var(--dashboard-page-muted);
+  }
+
+  .shift-reports-page :is(.shift-report-header-actions button, .shift-report-actions button:not(.primary), .shift-report-images button),
+  .patrols-page :is(.random-schedule-filters button, .archived-patrol-history button, .report-modal-header button),
+  .guard-ops .guard-ops-tab:where([aria-selected="false"]:not(:hover)) {
+    background-color: var(--dashboard-page-control);
+    border-color: var(--dashboard-page-control-border);
+    color: var(--dashboard-page-text);
+  }
+
+  .shift-reports-page :is(.shift-report-header-actions button, .shift-report-actions button:not(.primary), .shift-report-images button):hover:not(:disabled),
+  .patrols-page :is(.random-schedule-filters button, .archived-patrol-history button, .report-modal-header button):hover:not(:disabled) {
+    background-color: var(--dashboard-page-hover);
+    border-color: var(--dashboard-page-hover-border);
+  }
+
+  .guard-ops :is(.guard-ops-tab, [role="tabpanel"]):focus-visible,
+  .shift-reports-page :is(button, input, select):focus-visible,
+  .patrols-page :is(.random-schedule-filters, .archived-patrol-history, .report-modal-header) :is(button, input, select):focus-visible {
+    outline-color: var(--dashboard-page-focus);
+  }
+}

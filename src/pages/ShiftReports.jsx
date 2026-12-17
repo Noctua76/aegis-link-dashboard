@@ -202,7 +202,7 @@ function ShiftReportsBody({ onUnreadCountChange, permissions = null, reportReque
 
   return (
     <div className="shift-reports-page">
-      <PageHeader className="shift-reports-header" eyebrow="OPERATIONAL NOTES" title="Shift Reports" subtitle="Immutable guard observations and handover notes, owned by the active shift." actions={canExport && <div className="shift-report-header-actions">
+      <PageHeader divider className="shift-reports-header" eyebrow="OPERATIONAL NOTES" title="Shift Reports" subtitle="Immutable guard observations and handover notes, owned by the active shift." actions={canExport && <div className="shift-report-header-actions">
           <button type="button" onClick={() => previewPdf(`/shift-reports/report/pdf${query ? `?${query}` : ""}`)}>Preview / Print PDF</button>
           <button type="button" onClick={() => exportPdf(`/shift-reports/report/pdf${query ? `?${query}` : ""}`, "Aegis-Link-Shift-Reports.pdf")}>Download PDF</button>
         </div>} />

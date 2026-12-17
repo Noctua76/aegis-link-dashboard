@@ -2618,7 +2618,7 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
         
 {activeMenu === "System Status" && canRenderMenu("System Status") && (
   <div className="system-status-page">
-    <PageHeader title="System Status" subtitle="Live platform checks and real operational events for your company." meta={<p className="system-status-updated">Last refresh: {formatHealthTime(systemStatus?.checked_at)}</p>} />
+    <PageHeader divider title="System Status" subtitle="Live platform checks and real operational events for your company." meta={<p className="system-status-updated">Last refresh: {formatHealthTime(systemStatus?.checked_at)}</p>} />
 
     <section className={`system-health-banner status-${systemStatus?.overall_status || "unknown"}`}>
       <div>

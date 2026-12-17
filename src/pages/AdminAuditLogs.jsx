@@ -251,7 +251,7 @@ function AdminAuditLogs({ permissions = [] }) {
 
   return (
         <section className="admin-audit-page">
-      <PageHeader title="Admin Audit Logs" subtitle="View and monitor Dashboard and Preview access sessions." />
+      <PageHeader title="Admin Audit Logs" subtitle="View and monitor Dashboard and Preview access sessions." divider />
 
       <div className="audit-toolbar">
         <label>From</label>

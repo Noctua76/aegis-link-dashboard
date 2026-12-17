@@ -60,6 +60,37 @@ header.aegis-page-header {
 }
 .aegis-page-header .eventlogs-live-clock span { color: #90c7e9; margin-bottom: 5px; }
 .aegis-page-header .eventlogs-live-clock strong { display: block; line-height: 1.5; }
+@media screen {
+  header.aegis-page-header[data-divider] {
+    padding-bottom: 11px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid #26313f;
+  }
+  .dashboard-overview header.overview-header[data-divider] { margin-bottom: 12px; }
+  .shift-reports-page > header.aegis-page-header[data-divider],
+  .system-status-page > header.aegis-page-header[data-divider] { margin-bottom: 0; }
+
+  :is(.event-logs-page, .guards-page) > header.aegis-page-header[data-divider] { gap: 8px; }
+  .guards-page > .aegis-page-header + .guards-section > h2 { margin-top: 0; }
+}
+@media screen and (min-width: 1150px) {
+  :is(.event-logs-page, .guards-page) > header.aegis-page-header[data-divider] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+    align-items: center;
+  }
+  :is(.event-logs-page, .guards-page) > .aegis-page-header .aegis-page-heading {
+    grid-area: 1 / 2;
+  }
+  :is(.event-logs-page, .guards-page) > .aegis-page-header .aegis-page-header-tools {
+    grid-area: 1 / 3;
+  }
+}
+@media screen and (max-width: 1149px) {
+  :is(.event-logs-page, .guards-page) > .aegis-page-header .aegis-page-header-tools {
+    justify-content: center;
+    text-align: center;
+  }
+}
 .shift-reports-page > .aegis-page-header, .system-status-page > .aegis-page-header { margin-bottom: 0; }
 @media (max-width: 1024px) {
   .aegis-page-header-tools, .aegis-page-header-actions { justify-content: center; }

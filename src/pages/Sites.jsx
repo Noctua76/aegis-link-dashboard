@@ -191,7 +191,7 @@ recentSessions: currentShift?.sessions || [],
 
     return (
     <div className="sites-page">
-      <PageHeader title="Sites" subtitle="Operational overview of protected locations, security context and site-specific procedures." />
+      <PageHeader divider title="Sites" subtitle="Operational overview of protected locations, security context and site-specific procedures." />
 
       <section className="sites-summary-grid">
         <div className="sites-summary-card">

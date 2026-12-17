@@ -755,3 +755,61 @@
 .site-analytics .analytics-attention-day { padding-top: 12px; }
 .site-analytics .analytics-attention-day > strong { display: block; text-align: left; }
 .site-analytics .analytics-score-ring.analytics-tone-unknown .analytics-ring-value strong { font-size: 24px; }
+
+/* Neutral workspace surfaces use the shared Dashboard palette. */
+@media screen {
+  .site-analytics .analytics-toolbar {
+    background-color: var(--dashboard-page-panel);
+    border-color: var(--dashboard-page-border);
+  }
+
+  .site-analytics :is(.analytics-card, .analytics-table-card, .analytics-site, .analytics-patrol-card, .analytics-details-modal) {
+    background-color: var(--dashboard-page-card);
+    border-color: var(--dashboard-page-border);
+  }
+
+  .site-analytics .analytics-chart-table-wrap table {
+    background-color: var(--dashboard-page-table);
+  }
+
+  .site-analytics .analytics-chart-table-wrap th {
+    background-color: var(--dashboard-page-heading);
+    color: var(--dashboard-page-muted);
+  }
+
+  .site-analytics .analytics-chart-table-wrap :is(th, td),
+  .site-analytics .analytics-detail-row {
+    border-color: var(--dashboard-page-border);
+  }
+
+  .site-analytics :is(.analytics-toolbar select, .analytics-chart-controls select) {
+    background-color: var(--dashboard-page-field);
+    border-color: var(--dashboard-page-border);
+    color: var(--dashboard-page-text);
+  }
+
+  .site-analytics :is(.analytics-card span, .analytics-detail-row span, .analytics-site span) {
+    color: var(--dashboard-page-muted);
+  }
+
+  .site-analytics button:not(.analytics-site) {
+    background-color: var(--dashboard-page-control);
+    border-color: var(--dashboard-page-control-border);
+    color: var(--dashboard-page-text);
+  }
+
+  .site-analytics button:not(.analytics-site):hover:not(:disabled) {
+    background-color: var(--dashboard-page-hover);
+    border-color: var(--dashboard-page-hover-border);
+  }
+
+  .site-analytics .analytics-site.selected,
+  .site-analytics .analytics-periods button.selected {
+    background-color: var(--dashboard-page-selected);
+    border-color: var(--dashboard-page-selected-border);
+  }
+
+  .site-analytics :is(button, select, summary):focus-visible {
+    outline-color: var(--dashboard-page-focus);
+  }
+}
