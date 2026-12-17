@@ -99,7 +99,14 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     await page.locator(selector).click();
     await page.waitForSelector(`${selector}[aria-selected="true"]`);
   };
-  const until=async predicate=>{for(let n=0;n<100;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw Error('Synthetic transport stage not reached');};
+  const until=async (predicate,timeout=2000,message='Synthetic transport stage not reached')=>{
+    const deadline=performance.now()+timeout;
+    do{
+      if(predicate())return;
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }while(performance.now()<deadline);
+    throw Error(message);
+  };
   const input=async(selector,value)=>page.$eval(selector,(e,v)=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);e.dispatchEvent(new Event('input',{bubbles:true}));},value);
   await page.setViewport({width:1440,height:1000});await page.goto(origin+'/__settings');await page.waitForFunction(()=>document.body.textContent.includes('Synthetic Person 40'),{timeout:10000}).catch(async e=>{throw new Error(JSON.stringify({error:e.message,errors,calls,external,text:(await page.$eval('body',e=>e.innerText)).slice(0,1500)}));});
   await until(()=>releaseSites);
@@ -270,17 +277,13 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
       const buttons=document.querySelectorAll('[data-settings-panel="alerts"]:not([hidden]) button');
       [...buttons].find(button=>button.textContent.trim()==='Send Test Alert')?.scrollIntoView({block:'center'});
     });
-    await Promise.all([
-      page.waitForRequest(request=>request.method()==='GET' && request.url()==='http://synthetic-api.invalid/settings/test-alerts/synthetic-test',{timeout:10000}),
-      (async()=>{
-        await click('Send Test Alert');
-        await page.waitForFunction(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')]
-          .some(button=>button.disabled&&/Sending|Verifying delivery/.test(button.textContent)),
-        {timeout:5000});
-        await category('guards');
-      })(),
-    ]);
-    await until(()=>releaseAlert);
+    await click('Send Test Alert');
+    await page.waitForFunction(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')]
+      .some(button=>button.disabled&&/Sending|Verifying delivery/.test(button.textContent)),{timeout:5000});
+    await category('guards');
+    // The production handler waits two seconds before polling delivery. Wait for
+    // the intercepted request itself while the synthetic response stays pending.
+    await until(()=>releaseAlert,10000,'Synthetic Test Alert verification request did not reach the fixture');
     await category('alerts');
     assert.ok(await page.evaluate(()=>[...document.querySelectorAll('[data-settings-panel="alerts"] button')].some(b=>b.disabled&&b.textContent.trim()==='Verifying delivery...')));
     releaseAlert();
