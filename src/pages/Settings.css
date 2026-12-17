@@ -2381,3 +2381,39 @@ font-size:13px;
   .settings-workspace .patrol-correction-form,
   .settings-workspace .settings-recipient-fields { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Only the functional cards contribute to the grid row's intrinsic height. */
+.settings-illustration-column {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.settings-illustration-column > :first-child { flex: 0 0 auto; }
+.settings-illustration {
+  flex: 1 1 0;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  container-type: size;
+  pointer-events: none;
+  user-select: none;
+}
+.settings-illustration img {
+  display: none;
+  position: absolute;
+  inset: 10px 0 0;
+  width: 100%;
+  height: calc(100% - 10px);
+  max-height: 430px;
+  object-fit: contain;
+  opacity: .9;
+  mask-image: radial-gradient(ellipse 52% 53%, #000 48%, transparent 98%);
+}
+@container (min-height: 64px) {
+  .settings-illustration img:not([hidden]) { display: block; }
+}
+.settings-illustration-column:only-child .settings-illustration { display: none; }
+@media (max-width: 1050px), print {
+  .settings-illustration { display: none; }
+}
