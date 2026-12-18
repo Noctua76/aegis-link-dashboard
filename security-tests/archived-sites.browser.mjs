@@ -45,7 +45,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const syntheticPdf=Buffer.from(await page.pdf());
  await page.evaluateOnNewDocument(permissions=>{window.syntheticTimers=[];let seq=0;window.setInterval=(fn,ms)=>{const id=++seq;window.syntheticTimers.push({fn,ms,id});return id;};window.clearInterval=id=>window.syntheticTimers=window.syntheticTimers.filter(x=>x.id!==id);localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-ARCHIVE',user:{id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:1,permissions}}));},permissions);
  page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);page.on('request',async request=>{
- if(request.url().startsWith(origin)||/^(data:|blob:|about:)/.test(request.url()))return request.continue();const u=new URL(request.url());if(u.hostname!=='synthetic-api.invalid'){external.push(u.origin);return request.abort();}
+ if(request.url().startsWith(origin)||/^(data:|blob:|about:)/.test(request.url()))return request.continue();const u=new URL(request.url());if(u.hostname!=='synthetic-api.invalid'){external.push(`${u.protocol}//${u.host}`);return request.abort();}
  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};if(request.method()==='OPTIONS')return request.respond({status:204,headers});
  calls.push(u.pathname);assert.ok(request.method()==='GET'||(request.method()==='POST'&&['/admin/heartbeat','/admin/tenant-context/enter'].includes(u.pathname)),'No operational mutations or dispatch');
  const sites=tenant===1?fixtures.map(s=>s.id===3&&restored?{...s,status:'inactive',site_status:'inactive'}:s):[{...fixtures[0],id:4,site_id:4,name:'Foreign Tenant Site',site_name:'Foreign Tenant Site',company_id:2,timezone:"Europe/London",local_date:"2026-12-16",upcoming_patrols:[],completed_count:0,completed_patrols:[],...londonShiftFixture}];
@@ -512,9 +512,23 @@ test('archived sites are excluded from live cards and operational selectors whil
    assert.deepEqual(['site_id','from','to','point_id','type'].map(key=>query.get(key)),['1','2026-12-18','2026-12-18','1','manual']);
    assert.equal(await page.$(historyRows),null);
    if(width===1440){
+    // Verify the PDF supplied to the preview without launching Chromium's separate PDF viewer.
+    await page.evaluate(()=>{
+     const createObjectURL=URL.createObjectURL;
+     URL.createObjectURL=function(blob){
+      URL.createObjectURL=createObjectURL;
+      window.syntheticMissedHistoryPdf=blob;
+      return createObjectURL.call(URL,new Blob(['<!doctype html><title>Synthetic PDF preview</title>'],{type:'text/html'}));
+     };
+    });
     await pressButton(historyModal,'Print Report');
     const preview=await page.waitForSelector('iframe[title="Missed Patrol History Report Preview"]');
     assert.match(await preview.evaluate(frame=>frame.src),/^blob:/);
+    const pdf=await page.evaluate(async()=>{
+     const blob=window.syntheticMissedHistoryPdf;
+     return {type:blob.type,header:await blob.slice(0,5).text()};
+    });
+    assert.deepEqual(pdf,{type:'application/pdf',header:'%PDF-'});
     const printQuery=patrolReads.findLast(url=>url.pathname==='/patrols/missed-history/report/pdf').searchParams;
     assert.deepEqual(['site_id','from','to','point_id','type','preview'].map(key=>printQuery.get(key)),['1','2026-12-18','2026-12-18','1','manual','true']);
     await page.click('.report-modal:has(iframe[title="Missed Patrol History Report Preview"]) .report-modal-header button');
