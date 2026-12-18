@@ -34,7 +34,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
- let londonShiftFixture, eventLogFixture;
+ let londonShiftFixture, eventLogFixture, mixedHistoryResponse;
  const shiftDayReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
@@ -87,11 +87,11 @@ test('archived sites are excluded from live cards and operational selectors whil
   workspace:fixturePage(u,visible.filter(site=>site.status==='active').map(site=>makeIncident(site.id,'active',site)),sites)};
  else if(u.pathname==='/incidents/history')data={status:'ok',history:fixturePage(u,
   tenant===1?[makeIncident(99,'resolved',sites.find(site=>site.id===3))]:[],sites)};
- else if(u.pathname==='/guards/shifts/history' && eventLogFixture){
+ else if(u.pathname==='/guards/shifts/history' && (eventLogFixture || mixedHistoryResponse)){
   const day=u.searchParams.get("date");
   shiftDayReads.push(day);
-  data={status:"ok",timezone:"Europe/London",
-    shifts:tenant===2 && (!day || day===eventLogFixture.shift_date) ? [eventLogFixture] : []};
+  const response=mixedHistoryResponse || {status:"ok",timezone:"Europe/London",shifts:[eventLogFixture]};
+  data={...response,shifts:tenant===2 ? response.shifts.filter(row=>!day || day===row.shift_date) : []};
  }
  else if(u.pathname==='/dashboard/metrics')data={activeIncidents:2,alertsToday:2,responseTime:'10s',guardsOnDuty:1};
  else if(u.pathname==='/dashboard/incident-timeline')data={status:'normal'};
@@ -489,6 +489,59 @@ test('archived sites are excluded from live cards and operational selectors whil
    await page.click('.event-log-modal .modal-header button');
   }
 
+  const mixedDate="2027-01-21";
+  const boundSession=(id, from, minutes, status, until)=>({
+   guard_session_id:id,guard_name:"Synthetic London Guard",login_at:mixedDate+"T"+from+":00Z",
+   coverage_minutes:minutes,session_status:status,access_expires_at:mixedDate+"T"+until+":00Z",
+  });
+  const boundShift=(from,to,status,minutes,sessions)=>({
+   id:101,shift_key:`4:${mixedDate}T${from}:00.000000Z:${mixedDate}T${to}:00.000000Z`,
+   company_id:2,site_id:4,site_name:"Foreign Tenant Site",full_name:"Synthetic London Guard",
+   timezone:"Europe/London",shift_date:mixedDate,shift_label:"15:00–23:00",
+   shift_start_at:mixedDate+"T"+from+":00Z",shift_end_at:mixedDate+"T"+to+":00Z",
+   display_status:status,shift_minutes:480,coverage_minutes:minutes,coverage_percent:minutes===480?100:2.08,sessions,
+  });
+  const londonSession=boundSession(502,"21:10",10,"active","23:15");
+  const oldWindow=boundShift("13:00","21:00","completed",480,[boundSession(501,"13:00",480,"expired","21:15")]);
+  const newWindow=boundShift("15:00","23:00","on_duty",10,[londonSession]);
+  const asResponse=shifts=>({status:"ok",timezone:"Europe/London",day:mixedDate,shifts});
+  const evidenceFile=process.env.AEGIS_EVENT_LOGS_MIXED_FIXTURE;
+  const {mixed,consolidated}=evidenceFile ? JSON.parse(fs.readFileSync(evidenceFile,"utf8")) : {
+   mixed:asResponse([oldWindow,newWindow]),
+   consolidated:asResponse([oldWindow,{...newWindow,sessions:[londonSession,boundSession(503,"21:15",5,"active","23:15")]}]),
+  };
+  mixedHistoryResponse=mixed;
+  await pressButton('.event-logs-day-filter','Today');
+  const readHistory=()=>{
+   const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/guards/shifts/history');
+   return Promise.all([response,refreshEvents()]);
+  };
+  for(const zone of ["Europe/London","Europe/Athens","America/New_York"]){
+   await page.emulateTimezone(zone);
+   await readHistory();
+   await page.waitForFunction(selector=>Array.from(document.querySelectorAll(selector)).some(
+    row=>row.textContent.includes("13:00 – 21:00")),{},eventRow);
+   const fields=await page.$$eval(eventRow,rows=>rows.map(row=>Array.from(row.querySelectorAll(':scope > span'),
+    cell=>cell.textContent.trim())));
+   assert.deepEqual(fields.map(row=>[row[2],row[3],row[7]]),[
+    [mixedDate,"13:00 – 21:00","Completed"],[mixedDate,"15:00 – 23:00","On Duty"],
+   ]);
+   assert.equal(fields[0][1],fields[1][1],"Both occurrences appear for the same site");
+   assert.equal(fields[1][4],"21:10");
+   for(const [index,minutes,status] of [[0,480,/Access expired/],[1,10,/Still active/]]){
+    const row=(await page.$$(eventRow))[index];
+    await row.click();
+    assert.match(await page.$eval('.coverage-value',el=>el.textContent),new RegExp(`${minutes} / 480 min`));
+    assert.match(await page.$eval(".event-log-modal",el=>el.textContent),status);
+    await page.click('.event-log-modal .modal-header button');
+   }
+  }
+  mixedHistoryResponse=consolidated;
+  await readHistory();
+  await page.waitForFunction(selector=>document.querySelectorAll(selector).length===2,{},eventRow);
+  await (await page.$$(eventRow))[1].click();
+  await page.waitForFunction(()=>document.querySelector(".event-log-modal")?.textContent.includes("Session 2"));
+  assert.match(await page.$eval(".coverage-value",el=>el.textContent),/10 \/ 480 min/);
 
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(output)fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify({baseline,measures,externalRequests:external.length,errors,calls},null,2));

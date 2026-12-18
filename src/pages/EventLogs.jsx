@@ -141,7 +141,7 @@ export default function EventLogs({ permissions = [] }) {
           const coverageMinutes = shift.live_coverage_minutes ?? shift.coverage_minutes ?? 0;
           const coveragePercent = shift.live_coverage_percent ?? shift.coverage_percent ?? 0;
           return {
-            id: shift.id,
+            id: shift.shift_key ?? shift.id,
             guard: { fullName: shift.full_name || "Unknown Guard" },
             site: {
               name: shift.site_name || "Unknown Site",
