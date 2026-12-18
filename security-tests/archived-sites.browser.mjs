@@ -34,6 +34,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
+ let londonShiftFixture;
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
  await page.emulateTimezone("America/New_York");
@@ -44,7 +45,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  if(request.url().startsWith(origin)||/^(data:|blob:|about:)/.test(request.url()))return request.continue();const u=new URL(request.url());if(u.hostname!=='synthetic-api.invalid'){external.push(u.origin);return request.abort();}
  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};if(request.method()==='OPTIONS')return request.respond({status:204,headers});
  calls.push(u.pathname);assert.ok(request.method()==='GET'||(request.method()==='POST'&&['/admin/heartbeat','/admin/tenant-context/enter'].includes(u.pathname)),'No operational mutations or dispatch');
- const sites=tenant===1?fixtures.map(s=>s.id===3&&restored?{...s,status:'inactive',site_status:'inactive'}:s):[{...fixtures[0],id:4,site_id:4,name:'Foreign Tenant Site',site_name:'Foreign Tenant Site',company_id:2,timezone:"Europe/London",local_date:"2026-12-16",upcoming_patrols:[],completed_count:0,completed_patrols:[]}];
+ const sites=tenant===1?fixtures.map(s=>s.id===3&&restored?{...s,status:'inactive',site_status:'inactive'}:s):[{...fixtures[0],id:4,site_id:4,name:'Foreign Tenant Site',site_name:'Foreign Tenant Site',company_id:2,timezone:"Europe/London",local_date:"2026-12-16",upcoming_patrols:[],completed_count:0,completed_patrols:[],...londonShiftFixture}];
  const visible=sites.filter(s=>s.status!=='archived'),guards=sites.map(s=>({site_id:s.id,site_name:s.name,site_status:s.status,guard_id:s.id===1||s.status==='archived'?s.id:null,full_name:s.id===1?'Active Synthetic Guard':s.status==='archived'?'Archived Synthetic Guard':null,login_time:'2026-12-11T19:00:00',is_currently_online:s.id===1}));
  let data={status:'ok',sites:[],guards:[],users:[],roles:[],history:[],logs:[],events:[],reports:[],permissions:[],temporary_access:[],recipients:[],incidents:[],sessions:[],data:[],pagination:{total:0,total_pages:1},summary:{}};
  if(u.pathname==='/auth/context')data={auth:{id:1,user_id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:tenant,actor_company_id:1,effective_company_id:tenant,effective_company_name:'Synthetic Tenant '+tenant,tenant_context_active:tenant===2,tenant_context_company_id:tenant===2?2:null,tenant_context_can_mutate:true,permissions}};
@@ -402,6 +403,29 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.equal(await page.$eval(random+' input',input=>input.value),'2026-12-16');
   await viewModal('Next Patrol');
   assert.match(await page.$eval('.report-modal',el=>el.textContent),/05:00:00/);
+  // The backend returns an instant. The London clock on Patrols must still
+  // be correct with Chromium in New York, including the spring DST gap.
+  await page.click('.report-modal-header button');
+  const londonRoutine = {
+   occurrence_key: "recurring-missed-london-366",
+   point_id: 7, point_name: "Synthetic day 366 checkpoint", schedule_type: "recurring",
+   scheduled_at: "2027-03-28T01:30:00.000Z", timezone: "Europe/London", status: "due_soon",
+  };
+  londonShiftFixture = {
+   local_date: "2027-03-28", next_patrol: londonRoutine.scheduled_at,
+   next_patrol_type: londonRoutine.schedule_type, next_patrol_point: londonRoutine.point_name,
+   next_patrol_occurrence_key: londonRoutine.occurrence_key, patrol_status: londonRoutine.status,
+   upcoming_patrols: [londonRoutine],
+  };
+  await page.evaluate(()=>window.syntheticTimers.filter(timer=>timer.ms===5000).forEach(timer=>timer.fn()));
+  await page.waitForFunction(()=>document.querySelector('.patrol-summary-grid')?.textContent.includes('02:30'));
+  await viewModal('Next Patrol');
+  const londonDetails = await page.$eval('.report-modal',el=>el.textContent);
+  assert.match(londonDetails,/Routine Patrol/);
+  assert.match(londonDetails,/Due Soon/);
+  assert.match(londonDetails,/02:30:00/);
+  assert.match(londonDetails,/Synthetic day 366 checkpoint/);
+
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(output)fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify({baseline,measures,externalRequests:external.length,errors,calls},null,2));
  }finally{await browser?.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
