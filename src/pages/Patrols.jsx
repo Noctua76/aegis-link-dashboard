@@ -79,6 +79,24 @@ function keepPatrolDialogTabInside(event, dialog) {
   }
 }
 
+function usePatrolTopDialog(open, triggerRef) {
+  const dialogRef = useRef(null);
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!open || !dialog) return;
+
+    const opener = triggerRef.current;
+    dialog.showModal();
+    return () => {
+      dialog.close();
+      if (opener?.isConnected) opener.focus({ preventScroll: true });
+    };
+  }, [open, triggerRef]);
+
+  return dialogRef;
+}
+
 function Patrols({ permissions = [], initialMissedScope = null }) {
   const sessionUser = readDashboardSession()?.user || {};
   const canManagePatrols = hasDashboardPermission(
@@ -99,11 +117,12 @@ function Patrols({ permissions = [], initialMissedScope = null }) {
   const [selectedNextPatrol, setSelectedNextPatrol] = useState(null);
   const [selectedOverduePatrol, setSelectedOverduePatrol] = useState(null);
   const [selectedHistoryPatrol, setSelectedHistoryPatrol] = useState(null);
+  const historyDetailsTriggerRef = useRef(null);
+  const historyDetailsDialogRef = usePatrolTopDialog(Boolean(selectedHistoryPatrol), historyDetailsTriggerRef);
   const [missedHistoryModalOpen, setMissedHistoryModalOpen] = useState(false);
   const missedHistoryDialogRef = useRef(null);
   const missedHistoryCloseRef = useRef(null);
   const missedHistoryTriggerRef = useRef(null);
-  const missedReportDialogRef = useRef(null);
   const missedReportTriggerRef = useRef(null);
 const [selectedMissedHistorySite, setSelectedMissedHistorySite] = useState(null);
 const [missedHistory, setMissedHistory] = useState([]);
@@ -114,6 +133,7 @@ const [missedHistoryPointId, setMissedHistoryPointId] = useState("");
 const [missedHistoryType, setMissedHistoryType] = useState("all");
 const [missedReportPreviewUrl, setMissedReportPreviewUrl] = useState("");
 const [missedReportPreviewOpen, setMissedReportPreviewOpen] = useState(false);
+const missedReportDialogRef = usePatrolTopDialog(missedReportPreviewOpen, missedReportTriggerRef);
 const [completedHistoryModalOpen, setCompletedHistoryModalOpen] = useState(false);
 const [selectedCompletedHistorySite, setSelectedCompletedHistorySite] = useState(null);
 const [completedHistory, setCompletedHistory] = useState([]);
@@ -174,18 +194,6 @@ useLayoutEffect(() => {
   document.addEventListener("keydown", handleTab);
   return () => document.removeEventListener("keydown", handleTab);
 }, [missedHistoryModalOpen, missedReportPreviewOpen, selectedHistoryPatrol]);
-
-useLayoutEffect(() => {
-  const dialog = missedReportDialogRef.current;
-  if (!missedReportPreviewOpen || !dialog) return;
-
-  const opener = missedReportTriggerRef.current;
-  dialog.showModal();
-  return () => {
-    dialog.close();
-    if (opener?.isConnected) opener.focus({ preventScroll: true });
-  };
-}, [missedReportPreviewOpen]);
 
 useEffect(() => {
   const siteId = selectedLastPatrol?.site_id;
@@ -780,6 +788,12 @@ const closeMissedReportPreview = () => {
   if (missedReportPreviewUrl) URL.revokeObjectURL(missedReportPreviewUrl);
   setMissedReportPreviewOpen(false);
   setMissedReportPreviewUrl("");
+};
+
+const openHistoryDetails = (entry, opener) => {
+  historyDetailsTriggerRef.current = opener;
+  opener.focus({ preventScroll: true });
+  setSelectedHistoryPatrol(entry);
 };
 
 const downloadMissedReport = async () => {
@@ -1683,7 +1697,8 @@ shift_label: patrol.shift_label,
       {visibleCompletedPatrols.map((entry) => (
         <div
           key={`completed-${entry.id}`}
-          onClick={() => setSelectedHistoryPatrol(entry)}
+          tabIndex={-1}
+          onClick={(event) => openHistoryDetails(entry, event.currentTarget)}
           style={{
             padding: "12px",
             borderRadius: "14px",
@@ -2053,13 +2068,11 @@ shift_label: patrol.shift_label,
                 <div
                   key={entry.id}
                   className="missed-history-result"
-                  onClick={() => entry.corrected && setSelectedHistoryPatrol(entry)}
                   style={{
                     padding: "12px",
                     borderRadius: "14px",
                     background: "rgba(255,255,255,0.04)",
                     border: "1px solid rgba(239,68,68,0.22)",
-                    cursor: entry.corrected ? "pointer" : "default",
                   }}
                 >
                   <div>
@@ -2104,7 +2117,11 @@ shift_label: patrol.shift_label,
                     ● Missed
                     {entry.missed_reason === "shift_end" && " · Shift ended"}
                     {entry.corrected && (
-                      <span className="patrol-corrected-badge">CORRECTED</span>
+                      <button type="button" className="patrol-corrected-badge missed-history-details-trigger"
+                        aria-label={`View corrected patrol details for ${entry.point_name || "Patrol Point"}`}
+                        onClick={(event) => openHistoryDetails(entry, event.currentTarget)}>
+                        CORRECTED
+                      </button>
                     )}
                   </span>
                 </div>
@@ -2407,7 +2424,7 @@ cursor: "pointer",
                         <button
                           type="button"
                           className="patrol-corrected-button"
-                          onClick={() => setSelectedHistoryPatrol(entry)}
+                          onClick={(event) => openHistoryDetails(entry, event.currentTarget)}
                         >
                           CORRECTED · View amendment
                         </button>
@@ -2736,20 +2753,23 @@ cursor: "pointer",
 )}
 
 {selectedHistoryPatrol && (
-  <div className="report-modal-overlay">
-    <div className="report-modal">
+    <dialog className="report-modal patrol-history-details" ref={historyDetailsDialogRef}
+      aria-labelledby="patrol-history-details-title"
+      onKeyDown={(event) => keepPatrolDialogTabInside(event, event.currentTarget)}
+      onCancel={(event) => { event.preventDefault(); setSelectedHistoryPatrol(null); }}>
       <div className="report-modal-header">
-        <h2>Patrol History Details</h2>
+        <h2 id="patrol-history-details-title">Patrol History Details</h2>
 
         <button
           type="button"
+          aria-label="Close Patrol History Details"
           onClick={() => setSelectedHistoryPatrol(null)}
         >
           ✕
         </button>
       </div>
 
-      <div style={{ padding: "24px" }}>
+      <div className="patrol-history-details-body" tabIndex={0} role="region" aria-label="Patrol History Details contents">
         <div className="analytics-table-card">
           <h3>Completed Patrol Details</h3>
 
@@ -2861,8 +2881,7 @@ cursor: "pointer",
             )}
         </div>
       </div>
-    </div>
-  </div>
+    </dialog>
 )}
 
 {selectedQrSiteDetails && (

@@ -290,6 +290,24 @@ test('Settings synthetic browser acceptance: layout, modals, permissions and unc
     record('Integrated graphics cover the free area, shrink with roles and patrol occurrences, hide in print and one-column layouts, and preserve page geometry and access');
 
     await page.setViewport({width:390,height:844});
+    // The resized rail reveals the selected Owner Tools tab, with Sites offscreen to its left.
+    // Use the visible scroll controls to expose Sites before testing a real click on it.
+    const rail='.settings-workspace-tablist';
+    const scrollLeft='[aria-label="Scroll Settings tabs left"]:not([disabled])';
+    const sitesVisible=()=>page.$eval('[data-settings-category="sites"]',tab=>{
+      const bounds=tab.getBoundingClientRect();
+      const track=tab.parentElement.getBoundingClientRect();
+      return bounds.left>=track.left && bounds.right<=track.right;
+    });
+    await page.waitForSelector(scrollLeft,{visible:true});
+    while(!await sitesVisible()){
+      const before=await page.$eval(rail,element=>element.scrollLeft);
+      const back=await page.$(scrollLeft);
+      assert.ok(back,'The mobile tab rail can still scroll left to reveal Sites');
+      await back.click();
+      await page.waitForFunction((selector,previous)=>document.querySelector(selector).scrollLeft<previous,
+        {timeout:5000},rail,before);
+    }
     await category('sites');
     await page.waitForSelector('[aria-label="Scroll Settings tabs right"]');
     const before=await page.$eval('.settings-workspace-tablist',e=>e.scrollLeft);

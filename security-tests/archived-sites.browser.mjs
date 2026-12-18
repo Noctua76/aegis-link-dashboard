@@ -86,7 +86,12 @@ test('archived sites are excluded from live cards and operational selectors whil
      ? (u.searchParams.get('type')==='manual' ? [] : Array.from({length:25},(_,index)=>({
         ...routine,id:index+1,scheduled_at_utc:"2026-12-18T16:45:00.000Z",guard_name:"Synthetic Demo Guard",
         shift_label:"15:00–23:00",point_name:`Synthetic missed checkpoint ${String(index+1).padStart(2,"0")}`,
-        missed_reason:index===24?"shift_end":null,
+        ...(index===24 ? {
+         missed_reason:"shift_end",corrected:true,original_operational_outcome:"MISSED",final_interpreted_value:"LATE",
+         latitude:51.5,longitude:-0.1,corrections:[{
+          id:25,original_value:"MISSED",corrected_value:"LATE",reason:"Synthetic reviewer amendment",corrected_at:sameTime,
+         }],
+        } : {}),
        })))
      : [{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
    }
@@ -422,6 +427,9 @@ test('archived sites are excluded from live cards and operational selectors whil
   const historyClose=historyModal+' [aria-label="Close Missed Patrol History"]';
   const historyEntry=sections('missed')+' .patrol-section-header button';
   const reportDialog='dialog.missed-report-preview[open]';
+  const detailsDialog='dialog.patrol-history-details[open]';
+  const correctedTrigger=historyModal+' .missed-history-details-trigger';
+  const correctedLabel='View corrected patrol details for Synthetic missed checkpoint 25';
   const focusInModal=async (selector,expectedY)=>page.$eval(selector,(dialog,y)=>{
    const focused=document.activeElement;
    return {inside:dialog.contains(focused),stationary:window.scrollY===y,
@@ -442,9 +450,9 @@ test('archived sites are excluded from live cards and operational selectors whil
   };
   const historyControls=['Missed Patrol History contents','missed-history-from','missed-history-to',
    'missed-history-point','missed-history-type','View Results','Print Report'];
-  const checkHistoryKeyboard=async y=>{
+  const checkHistoryKeyboard=async (y,controls=historyControls)=>{
    assert.equal(await focusInModal(historyModal,y),'Close Missed Patrol History');
-   for(const [key,expected] of [['Tab',historyControls],['Shift+Tab',[...historyControls].reverse()]]){
+   for(const [key,expected] of [['Tab',controls],['Shift+Tab',[...controls].reverse()]]){
     const visited=[];
     let control;
     for(let step=0;step<24;step++){
@@ -545,7 +553,28 @@ test('archived sites are excluded from live cards and operational selectors whil
    assert.equal(await page.evaluate(()=>window.scrollY),previousY);
    await captureHistory('missed-history-'+width+'-last-record');
    await page.$eval(historyClose,button=>button.focus({preventScroll:true}));
-   await checkHistoryKeyboard(previousY);
+   await checkHistoryKeyboard(previousY,[...historyControls,correctedLabel]);
+   assert.equal(await pressInModal(historyModal,previousY,'Shift+Tab'),correctedLabel);
+   const detailOriginScroll=await page.$eval(scrollBody,body=>body.scrollTop);
+   if(width===1440)await page.click(historyRows+':last-child',{offset:{x:25,y:25}});
+   else await page.keyboard.press(width===390?'Enter':'Space');
+   await page.waitForSelector(detailsDialog);
+   assert.match(await page.$eval(detailsDialog,dialog=>dialog.textContent),/Synthetic missed checkpoint 25.*Synthetic reviewer amendment/s);
+   const detailsClose='Close Patrol History Details';
+   const detailsContents='Patrol History Details contents';
+   assert.equal(await focusInModal(detailsDialog,previousY),detailsClose);
+   if(width===320)await captureHistory('missed-history-320-corrected-details');
+   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsContents);
+   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),'View Location');
+   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsClose);
+   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),'View Location');
+   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsContents);
+   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsClose);
+   await page.keyboard.press('Enter');
+   await page.waitForSelector(detailsDialog,{hidden:true});
+   assert.equal(await page.$eval(correctedTrigger,button=>document.activeElement===button),true);
+   assert.equal(await page.$eval(scrollBody,body=>body.scrollTop),detailOriginScroll);
+   assert.equal(await pressInModal(historyModal,previousY,'Tab'),'Close Missed Patrol History');
    await closeHistoryByKeyboard(open,previousY);
    assert.equal(await page.evaluate(()=>document.scrollingElement.style.overflowY),previousOverflow);
    if(width===1440){

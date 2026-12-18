@@ -105,7 +105,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   max-height: calc(100dvh - 48px);
 }
 
-:is(.missed-history-modal, .missed-report-preview) .report-modal-header {
+:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header {
   flex: none;
   height: auto;
   min-height: 56px;
@@ -115,15 +115,15 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   overflow-wrap: anywhere;
 }
 
-:is(.missed-history-modal, .missed-report-preview) .report-modal-header button {
+:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header button {
   flex: none;
 }
 
-:is(.missed-history-modal, .missed-report-preview) .report-modal-header h2 {
+:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header h2 {
   color: inherit;
 }
 
-.report-modal.missed-report-preview {
+.report-modal:is(.missed-report-preview, .patrol-history-details) {
   box-sizing: border-box;
   height: 90vh;
   max-width: calc(100vw - 24px);
@@ -132,7 +132,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   color: var(--dashboard-page-text);
 }
 
-.missed-report-preview::backdrop {
+:is(.missed-report-preview, .patrol-history-details)::backdrop {
   background: rgba(0, 0, 0, 0.78);
 }
 
@@ -150,7 +150,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   min-height: 0;
 }
 
-.missed-history-body {
+:is(.missed-history-body, .patrol-history-details-body) {
   flex: 1 1 auto;
   min-height: 0;
   padding: 24px;
@@ -160,7 +160,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   overflow-wrap: anywhere;
 }
 
-.missed-history-body:focus-visible {
+:is(.missed-history-body, .patrol-history-details-body):focus-visible {
   outline: 2px solid var(--dashboard-page-focus);
   outline-offset: -2px;
 }
@@ -193,10 +193,28 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
 }
 
 .missed-history-result {
+  position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: center;
+}
+
+.missed-history-details-trigger {
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.missed-history-details-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+
+.missed-history-details-trigger:focus-visible::after {
+  outline: 2px solid var(--dashboard-page-focus);
+  outline-offset: -2px;
 }
 
 .qr-site-point-list {
