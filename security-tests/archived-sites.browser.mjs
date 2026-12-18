@@ -3,6 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=process.env.AEGIS_ARCHIVE_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_ARCHIVE_SCREENSHOTS,baseline=process.env.AEGIS_ARCHIVE_BASELINE==='1';
 const compactOutput=process.env.AEGIS_PATROL_COMPACT_SCREENSHOTS;
+const publicScanResults=process.env.AEGIS_PUBLIC_SCAN_RESULTS;
 const permissions=['dashboard.view','guards.view','guards.manage','sites.view','sites.manage','incidents.view','incidents.manage','shift_reports.view','audit_logs.view','patrols.view','analytics.view','users.view','roles.view','system_status.tenant','temporary_access.manage','patrols.correct','exports.view'];
 const fixtures=[{id:1,name:'Active Synthetic',status:'active'},{id:2,name:'Inactive Synthetic',status:'inactive'},{id:3,name:'Archived Synthetic',status:'archived'}].map(s=>({...s,site_id:s.id,site_name:s.name,company_id:1,site_code:'SYN-'+s.id,location:'Synthetic location',site_location:'Synthetic location',site_status:s.status,guards_assigned:1,on_duty:s.id===1?1:0,status_class:s.status==='active'?'normal':'inactive',status_label:s.status==='active'?'Covered':'Inactive',active_guard:s.id===1?'Active Synthetic Guard':'No active guard',active_points:1,generated_qrs:1,upcoming_patrols:[]}));
 Object.assign(fixtures[0], {
@@ -19,7 +20,8 @@ test('archived sites are excluded from live cards and operational selectors whil
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
- let scanLocationEnabled=true,scanLocation={kind:'address',label:'Synthetic Scan Avenue 12, 123 45 Synthetic District'};
+ const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
+ let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
@@ -157,19 +159,20 @@ test('archived sites are excluded from live cards and operational selectors whil
    await snapCompact('site-summary-'+width,'.patrol-summary-grid');
    await viewModal('Last Patrol');
    assert.match(await page.$eval('.report-modal',element=>element.textContent),/Completed Patrol Details.*Synthetic completed checkpoint/s);
-   await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},scanLocation.label);
+   await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},'Address · '+scanLocation.label);
    assert.doesNotMatch(await page.$eval('.report-modal',element=>element.textContent),/Site Address|Different synthetic site address/);
    assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
    assert.equal(await page.$eval('.last-patrol-gps-link',element=>element.textContent),'View Recorded GPS');
-   assert.deepEqual(await page.$eval('.last-patrol-geocode-credit',element=>[element.textContent,element.href]),
-    ['© OpenStreetMap contributors','https://www.openstreetmap.org/copyright']);
+   assert.match(await page.$eval('.last-patrol-geocode-attributions',element=>element.textContent),/Powered by Geoapify/);
+   assert.deepEqual(await page.$$eval('.last-patrol-geocode-credit',elements=>elements.map(element=>[element.textContent,element.href])),
+    [['Geoapify','https://www.geoapify.com/'],[osmSource.label,osmSource.url]]);
    assert.ok(await page.$eval('.patrol-summary-grid button:focus-visible',element=>getComputedStyle(element).outlineWidth==='2px'));
    if(width===390)await snapCompact('last-patrol-'+width,'.report-modal');
    await page.click('.report-modal-header button');
    if(width===390){
     const fullAddress=scanLocation;
     for (const [location,label] of [
-     [{kind:'area',label:'Synthetic Municipality'},'Synthetic Municipality'],
+     [{kind:'area',label:'Synthetic Municipality',source:{label:'© GeoNames',url:'https://www.geonames.org/'}},'Area · Synthetic Municipality'],
      [{kind:'unavailable',label:null},'Location unavailable'],
     ]){
      scanLocation=location;
@@ -177,6 +180,10 @@ test('archived sites are excluded from live cards and operational selectors whil
      await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},label);
      assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
      assert.equal(Boolean(await page.$('.last-patrol-geocode-credit')),location.kind==='area');
+     if(location.kind==='area'){
+      assert.deepEqual(await page.$$eval('.last-patrol-geocode-credit',elements=>elements.map(element=>element.href)),
+       ['https://www.geoapify.com/','https://www.geonames.org/']);
+     }
      await snapCompact('last-patrol-'+location.kind+'-390','.report-modal');
      await page.click('.report-modal-header button');
     }
@@ -214,6 +221,34 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
   assert.equal(scanLocationReads.length,5);
   await page.click('.report-modal-header button');
+  if(publicScanResults){
+   const results=fs.readFileSync(publicScanResults,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+   assert.equal(results.length,4);
+   const originalLocation=scanLocation;
+   const originalGps=[fixtures[0].last_patrol_latitude,fixtures[0].last_patrol_longitude];
+   scanLocationEnabled=true;
+   for(const {point,latitude,longitude,location,expected,passed} of results){
+    assert.ok(passed,point);
+    scanLocation=location;
+    [fixtures[0].last_patrol_latitude,fixtures[0].last_patrol_longitude]=[latitude,longitude];
+    await nav('Dashboard');
+    await nav('Patrols');
+    await viewModal('Last Patrol');
+    const display=(expected.kind==='address'?'Address':'Area')+' · '+expected.label;
+    await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},display);
+    assert.match(await page.$eval('.last-patrol-geocode-attributions',element=>element.textContent),/Powered by Geoapify/);
+    assert.deepEqual(await page.$$eval('.last-patrol-geocode-credit',elements=>elements.map(element=>[element.textContent,element.href])),
+     [['Geoapify','https://www.geoapify.com/'],[location.source.label,location.source.url]]);
+    assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),latitude+','+longitude);
+    console.log(point+' → '+display+' · GPS and credits verified');
+    await page.click('.report-modal-header button');
+   }
+   scanLocation=originalLocation;
+   [fixtures[0].last_patrol_latitude,fixtures[0].last_patrol_longitude]=originalGps;
+   scanLocationEnabled=false;
+   await nav('Dashboard');
+   await nav('Patrols');
+  }
   const archivedInitialReadCount=patrolReads.filter(url=>url.searchParams.has('site_id')).length;
   for(const label of ['Missed Patrol History','Completed Patrol History']){
    await pressButton(archived,label);

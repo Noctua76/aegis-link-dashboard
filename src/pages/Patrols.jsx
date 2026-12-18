@@ -137,7 +137,8 @@ useEffect(() => {
   setScanLocation({ scan: selectedLastPatrol, label: "Looking up scan location…" });
   async function loadScanLocation() {
     let label = "Location unavailable";
-    let hasAddressData = false;
+    let kind = null;
+    let source = null;
     try {
       const response = await fetch(`${API_BASE_URL}/patrols/sites/${siteId}/scans/${scanId}/location`, {
         headers: getAuthHeaders(), cache: "no-store", signal: controller.signal,
@@ -148,13 +149,18 @@ useEffect(() => {
         if (data?.status === "ok" && ["address", "area"].includes(location?.kind) &&
             typeof location.label === "string" && location.label.trim()) {
           label = location.label.trim();
-          hasAddressData = true;
+          kind = location.kind;
+          if (typeof location.source?.label === "string" && location.source.label.trim()) {
+            source = { label: location.source.label.trim(),
+              url: typeof location.source.url === "string" && location.source.url.startsWith("https://")
+                ? location.source.url : null };
+          }
         }
       }
     } catch {
       // Location lookup is optional to viewing the recorded scan itself.
     }
-    if (!controller.signal.aborted) setScanLocation({ scan: selectedLastPatrol, label, hasAddressData });
+    if (!controller.signal.aborted) setScanLocation({ scan: selectedLastPatrol, label, kind, source });
   }
   void loadScanLocation();
   return () => controller.abort();
@@ -2613,12 +2619,22 @@ cursor: "pointer",
 
           {scanLocationEnabled && <p>
             <strong>Scan Location:</strong>{" "}
-            <span className="last-patrol-scan-location" role="status">{currentScanLocation?.label || "Location unavailable"}</span>
-            {currentScanLocation?.hasAddressData && <>
-              {" "}
-              <small><a className="last-patrol-geocode-credit" href="https://www.openstreetmap.org/copyright"
-                target="_blank" rel="noreferrer">© OpenStreetMap contributors</a></small>
-            </>}
+            <span className="last-patrol-scan-location" role="status">
+              {currentScanLocation?.kind && <strong>{currentScanLocation.kind === "address" ? "Address" : "Area"}</strong>}
+              {currentScanLocation?.kind && " · "}
+              {currentScanLocation?.label || "Location unavailable"}
+            </span>
+            {currentScanLocation?.kind && <small className="last-patrol-geocode-attributions">
+              Powered by <a className="last-patrol-geocode-credit" href="https://www.geoapify.com/"
+                target="_blank" rel="noreferrer">Geoapify</a>
+              {currentScanLocation.source && <>
+                {" · "}
+                {currentScanLocation.source.url
+                  ? <a className="last-patrol-geocode-credit" href={currentScanLocation.source.url}
+                    target="_blank" rel="noreferrer">{currentScanLocation.source.label}</a>
+                  : currentScanLocation.source.label}
+              </>}
+            </small>}
           </p>}
 
           <p>
