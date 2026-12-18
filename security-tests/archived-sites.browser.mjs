@@ -32,7 +32,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
  let dailyStatus = "due_soon";
- let longMissedHistory = false;
+ let longHistoryKind;
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
@@ -69,7 +69,7 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.equal(request.headers().authorization,'Bearer SYNTHETIC-ARCHIVE');
   data={status:'ok',location:scanLocation};
  }
- else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/missed-history/report/pdf','/patrols/completed-history'].includes(u.pathname)){
+ else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/missed-history/report/pdf','/patrols/completed-history','/patrols/completed-history/report/pdf'].includes(u.pathname)){
   patrolReads.push(u);
   const date=u.searchParams.get('date');
   if(u.pathname.endsWith('/report/pdf'))return request.respond({status:200,headers,contentType:'application/pdf',body:syntheticPdf});
@@ -81,21 +81,25 @@ test('archived sites are excluded from live cards and operational selectors whil
     occurrences:hasSchedule?[{occurrence_id:3,point_name:'Random Synthetic '+date,scheduled_at_utc:sameTime,timezone:"Europe/Athens",schedule_type:"random",status:dailyStatus}]:[]};
   }
   if(tenant===1&&u.searchParams.get('site_id')==='1'){
-   if(u.pathname==='/patrols/missed-history'){
-    data.history=longMissedHistory
-     ? (u.searchParams.get('type')==='manual' ? [] : Array.from({length:25},(_,index)=>({
-        ...routine,id:index+1,scheduled_at_utc:"2026-12-18T16:45:00.000Z",guard_name:"Synthetic Demo Guard",
-        shift_label:"15:00–23:00",point_name:`Synthetic missed checkpoint ${String(index+1).padStart(2,"0")}`,
+   const kind=u.pathname==='/patrols/missed-history'?'missed':'completed';
+   if(['/patrols/missed-history','/patrols/completed-history'].includes(u.pathname)){
+    const completed=kind==='completed';
+    const filtered=completed?u.searchParams.get('status')==='completed':u.searchParams.get('type')==='manual';
+    data.history=longHistoryKind===kind
+     ? (filtered ? [] : Array.from({length:25},(_,index)=>({
+        ...(completed?earlyRoutine:routine),id:index+1,scheduled_at_utc:"2026-12-18T16:45:00.000Z",
+        guard_name:"Synthetic Demo Guard",shift_label:"15:00–23:00",
+        point_name:`Synthetic ${kind} checkpoint ${String(index+1).padStart(2,"0")}`,
+        ...(completed?{display_status:"completed_late",patrol_time:"2026-12-18T16:55:00.000Z"}:{}),
         ...(index===24 ? {
          missed_reason:"shift_end",corrected:true,original_operational_outcome:"MISSED",final_interpreted_value:"LATE",
-         latitude:51.5,longitude:-0.1,corrections:[{
-          id:25,original_value:"MISSED",corrected_value:"LATE",reason:"Synthetic reviewer amendment",corrected_at:sameTime,
-         }],
+         ...(completed?{}:{latitude:51.5,longitude:-0.1}),
+         corrections:[{id:25,original_value:"MISSED",corrected_value:"LATE",
+          reason:"Synthetic reviewer amendment",corrected_at:sameTime}],
         } : {}),
        })))
-     : [{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
+     : [completed?earlyRoutine:{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
    }
-   if(u.pathname==='/patrols/completed-history')data.history=[earlyRoutine];
   }
  }
  else if(u.pathname==='/incidents/site-monitoring')data={status:'ok',cards:sites.map(s=>({siteId:s.id,title:s.name,site:s.name,site_status:s.status,status:s.status==='active'?'active':'inactive',guard:'Synthetic Guard',priority:'High',incidentDbId:s.id,incidentId:'SYN-'+s.id})),open_incident_counts:{active:baseline?2:1,in_progress:1},
@@ -307,15 +311,11 @@ test('archived sites are excluded from live cards and operational selectors whil
    await page.waitForNetworkIdle({idleTime:100,timeout:10000});
    assert.ok(patrolReads.some(url=>url.pathname==='/patrols/'+route && url.searchParams.get('site_id')==='3'));
    assert.match(await page.$eval('.report-modal-header',element=>element.textContent),/Archived Synthetic/);
-   if(route==='missed-history'){
-    const close='.missed-history-modal [aria-label="Close Missed Patrol History"]';
-    assert.equal(await page.$eval(close,button=>document.activeElement===button),true);
-    await page.keyboard.press('Enter');
-    assert.equal(await page.$eval(archived,section=>[...section.querySelectorAll('button')]
-     .find(button=>button.textContent==='Missed Patrol History')===document.activeElement),true);
-   }else{
-    await page.click('.report-modal-header button');
-   }
+   const close=`.${route}-modal [aria-label="Close ${label}"]`;
+   assert.equal(await page.$eval(close,button=>document.activeElement===button),true);
+   await page.keyboard.press('Enter');
+   assert.equal(await page.$eval(archived,(section,text)=>[...section.querySelectorAll('button')]
+    .find(button=>button.textContent===text)===document.activeElement,label),true);
   }
   await snap('archived-history-390');
 
@@ -420,16 +420,7 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.equal(await page.$eval(sections("active")+' .patrol-section-count',el=>el.textContent),'0');
   assert.equal(await page.$eval(sections("missed")+' .patrol-section-count',el=>el.textContent),'2');
 
-  longMissedHistory=true;
-  const historyModal='.missed-history-modal';
-  const scrollBody=historyModal+' .missed-history-body';
-  const historyRows=historyModal+' .missed-history-result';
-  const historyClose=historyModal+' [aria-label="Close Missed Patrol History"]';
-  const historyEntry=sections('missed')+' .patrol-section-header button';
-  const reportDialog='dialog.missed-report-preview[open]';
   const detailsDialog='dialog.patrol-history-details[open]';
-  const correctedTrigger=historyModal+' .missed-history-details-trigger';
-  const correctedLabel='View corrected patrol details for Synthetic missed checkpoint 25';
   const focusInModal=async (selector,expectedY)=>page.$eval(selector,(dialog,y)=>{
    const focused=document.activeElement;
    return {inside:dialog.contains(focused),stationary:window.scrollY===y,
@@ -448,197 +439,218 @@ test('archived sites are excluded from live cards and operational selectors whil
    }
    return focusInModal(selector,expectedY);
   };
-  const historyControls=['Missed Patrol History contents','missed-history-from','missed-history-to',
-   'missed-history-point','missed-history-type','View Results','Print Report'];
-  const checkHistoryKeyboard=async (y,controls=historyControls)=>{
-   assert.equal(await focusInModal(historyModal,y),'Close Missed Patrol History');
-   for(const [key,expected] of [['Tab',controls],['Shift+Tab',[...controls].reverse()]]){
-    const visited=[];
-    let control;
-    for(let step=0;step<24;step++){
-     control=await pressInModal(historyModal,y,key);
-     if(control==='Close Missed Patrol History')break;
-     // Chromium can tab across the native date input's individual fields.
-     if(visited.at(-1)!==control)visited.push(control);
-    }
-    assert.equal(control,'Close Missed Patrol History',`Expected ${key} to wrap at the dialog boundary`);
-    assert.deepEqual(visited,expected);
-   }
-  };
-  const openHistoryByKeyboard=async opener=>{
-   const y=await opener.evaluate(button=>{
-    button.scrollIntoView({block:'center',behavior:'instant'});
-    button.focus({preventScroll:true});
-    return window.scrollY;
-   });
-   assert.ok(y>0,'The Patrols page was already scrolled when opening the modal');
-   await page.keyboard.press('Enter');
-   await page.waitForFunction(selector=>document.querySelectorAll(selector).length===25,{},historyRows);
-   return y;
-  };
-  const closeHistoryByKeyboard=async (opener,y)=>{
-   assert.equal(await focusInModal(historyModal,y),'Close Missed Patrol History');
-   await page.keyboard.press('Enter');
-   await page.waitForSelector(historyModal,{hidden:true});
-   assert.equal(await opener.evaluate(button=>document.activeElement===button),true);
-   assert.equal(await page.evaluate(()=>window.scrollY),y);
-  };
   const captureHistory=async name=>{
    if(!missedHistoryOutput)return;
    fs.mkdirSync(missedHistoryOutput,{recursive:true});
    await page.screenshot({path:path.join(missedHistoryOutput,name+'.png')});
   };
-  for(const [width,height] of [[1440,940],[390,844],[320,760]]){
-   await page.setViewport({width,height,hasTouch:width!==1440,isMobile:width!==1440});
-   await nav('Patrols');
-   const toggle=await page.waitForSelector(sections('missed')+' .patrol-section-toggle');
-   if(await toggle.evaluate(el=>el.getAttribute('aria-expanded'))==='false')await toggle.click();
-   const open=await page.waitForSelector(historyEntry,{visible:true});
-   const previousOverflow=await page.evaluate(()=>document.scrollingElement.style.overflowY);
-   const previousY=await openHistoryByKeyboard(open);
-   const geometry=await page.$eval(historyModal,dialog=>{
-    const body=dialog.querySelector('.missed-history-body');
-    const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
-    const innerScrollers=[...dialog.querySelectorAll('*')].filter(el=>/^(auto|scroll)$/.test(getComputedStyle(el).overflowY)
-      && el.scrollHeight>el.clientHeight+1);
-    const noHorizontalOverflow=[body,...dialog.querySelectorAll('.analytics-table-card,.missed-history-filters,.missed-history-results')]
-     .every(el=>el.scrollWidth<=el.clientWidth+1);
-    const filtersFit=[...body.querySelectorAll('input,select,button')].every(el=>{
-     const bounds=el.getBoundingClientRect();
-     const container=body.getBoundingClientRect();
-     return bounds.left>=container.left && bounds.right<=container.right;
-    });
-    const bounds=body.getBoundingClientRect();
-    return {headerY:header.y,headerHeight:header.height,top:body.scrollTop,oneScroller:innerScrollers.length===1 && innerScrollers[0]===body,
-      noHorizontalOverflow,filtersFit,wheelX:bounds.left+8,wheelY:bounds.top+65,touchX:bounds.left+bounds.width/2};
-   });
-   assert.equal(geometry.top,0);
-   assert.ok(geometry.oneScroller && geometry.noHorizontalOverflow && geometry.filtersFit,`History layout at ${width}px`);
-   await captureHistory('missed-history-'+width+'-filters');
-   await page.mouse.move(2,2);
-   await page.mouse.wheel({deltaY:-150});
-   assert.equal(await page.evaluate(()=>window.scrollY),previousY);
-   if(width!==1440){
-    const touch=await page.createCDPSession();
-    const point={x:geometry.touchX,y:geometry.wheelY+180};
-    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
-    for(let step=1;step<=5;step++){
-     await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...point,y:point.y-step*20}]});
+  for(const kind of ['missed','completed']){
+   longHistoryKind=kind;
+   const completed=kind==='completed';
+   const historyTitle=completed?'Completed Patrol History':'Missed Patrol History';
+   const closeLabel='Close '+historyTitle;
+   const historyModal='.'+kind+'-history-modal';
+   const scrollBody=historyModal+' .patrol-history-body';
+   const historyRows=historyModal+' .'+kind+'-history-result';
+   const historyClose=`${historyModal} [aria-label="${closeLabel}"]`;
+   const historyEntry=sections(kind)+' .patrol-section-header button';
+   const reportDialog=`dialog.${kind}-report-preview[open]`;
+   const previewTitle=completed?'Completed Patrol Report Preview':'Missed Patrol History Report Preview';
+   const iframeTitle=completed?'Completed Patrol Report':previewTitle;
+   const lastPoint=`Synthetic ${kind} checkpoint 25`;
+   const correctedTrigger=historyModal+(completed?' .patrol-corrected-button':' .missed-history-details-trigger');
+   const correctedLabel=completed?'CORRECTED · View amendment':'View corrected patrol details for '+lastPoint;
+   const historyControls=[historyTitle+' contents', ...['from','to','point','type',...(completed?['status']:[])].map(field=>kind+'-history-'+field),
+    'View Results','Print Report'];
+   const checkHistoryKeyboard=async (y,controls=historyControls)=>{
+    assert.equal(await focusInModal(historyModal,y),closeLabel);
+    for(const [key,expected] of [['Tab',controls],['Shift+Tab',[...controls].reverse()]]){
+     const visited=[];
+     let control;
+     for(let step=0;step<24;step++){
+      control=await pressInModal(historyModal,y,key);
+      if(control===closeLabel)break;
+      // Chromium can tab across the native date input's individual fields.
+      if(visited.at(-1)!==control)visited.push(control);
+     }
+     assert.equal(control,closeLabel,`Expected ${key} to wrap at the dialog boundary`);
+     assert.deepEqual(visited,expected);
     }
-    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-    await touch.detach();
-    await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,{timeout:8000},scrollBody);
-    await page.$eval(scrollBody,body=>body.scrollTo({top:body.scrollHeight,behavior:'instant'}));
-   }else{
-    await page.mouse.move(geometry.wheelX,geometry.wheelY);
-    await page.mouse.wheel({deltaY:10000});
-   }
-   await page.waitForFunction(selector=>{
-    const el=document.querySelector(selector);
-    return el.scrollTop+el.clientHeight>=el.scrollHeight-1;
-   },{timeout:8000},scrollBody);
-   const end=await page.$eval(historyModal,dialog=>{
-    const body=dialog.querySelector('.missed-history-body').getBoundingClientRect();
-    const last=dialog.querySelector('.missed-history-results').lastElementChild;
-    const bounds=last.getBoundingClientRect();
-    const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
-    const close=dialog.querySelector('[aria-label="Close Missed Patrol History"]').getBoundingClientRect();
-    return {last:last.textContent,fullyVisible:bounds.top>=body.top && bounds.bottom<=body.bottom,
-      headerY:header.y,headerHeight:header.height,closeVisible:close.top>=0 && close.bottom<=innerHeight};
-   });
-   assert.match(end.last,/Synthetic missed checkpoint 25/);
-   assert.ok(end.fullyVisible && end.closeVisible);
-   assert.deepEqual([end.headerY,end.headerHeight],[geometry.headerY,geometry.headerHeight]);
-   await page.mouse.wheel({deltaY:700});
-   assert.equal(await page.evaluate(()=>window.scrollY),previousY);
-   await captureHistory('missed-history-'+width+'-last-record');
-   await page.$eval(historyClose,button=>button.focus({preventScroll:true}));
-   await checkHistoryKeyboard(previousY,[...historyControls,correctedLabel]);
-   assert.equal(await pressInModal(historyModal,previousY,'Shift+Tab'),correctedLabel);
-   const detailOriginScroll=await page.$eval(scrollBody,body=>body.scrollTop);
-   if(width===1440)await page.click(historyRows+':last-child',{offset:{x:25,y:25}});
-   else await page.keyboard.press(width===390?'Enter':'Space');
-   await page.waitForSelector(detailsDialog);
-   assert.match(await page.$eval(detailsDialog,dialog=>dialog.textContent),/Synthetic missed checkpoint 25.*Synthetic reviewer amendment/s);
-   const detailsClose='Close Patrol History Details';
-   const detailsContents='Patrol History Details contents';
-   assert.equal(await focusInModal(detailsDialog,previousY),detailsClose);
-   if(width===320)await captureHistory('missed-history-320-corrected-details');
-   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsContents);
-   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),'View Location');
-   assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsClose);
-   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),'View Location');
-   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsContents);
-   assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsClose);
-   await page.keyboard.press('Enter');
-   await page.waitForSelector(detailsDialog,{hidden:true});
-   assert.equal(await page.$eval(correctedTrigger,button=>document.activeElement===button),true);
-   assert.equal(await page.$eval(scrollBody,body=>body.scrollTop),detailOriginScroll);
-   assert.equal(await pressInModal(historyModal,previousY,'Tab'),'Close Missed Patrol History');
-   await closeHistoryByKeyboard(open,previousY);
-   assert.equal(await page.evaluate(()=>document.scrollingElement.style.overflowY),previousOverflow);
-   if(width===1440){
+   };
+   const openHistoryByKeyboard=async opener=>{
+    const y=await opener.evaluate(button=>{
+     button.scrollIntoView({block:'center',behavior:'instant'});
+     button.focus({preventScroll:true});
+     return window.scrollY;
+    });
+    assert.ok(y>0,'The Patrols page was already scrolled when opening the modal');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(selector=>document.querySelectorAll(selector).length===25,{},historyRows);
+    return y;
+   };
+   const closeHistoryByKeyboard=async (opener,y)=>{
+    assert.equal(await focusInModal(historyModal,y),closeLabel);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(historyModal,{hidden:true});
+    assert.equal(await opener.evaluate(button=>document.activeElement===button),true);
+    assert.equal(await page.evaluate(()=>window.scrollY),y);
+   };
+   for(const [width,height] of [[1440,940],[390,844],[320,760]]){
+    await page.setViewport({width,height,hasTouch:width!==1440,isMobile:width!==1440});
+    await nav('Patrols');
+    const toggle=await page.waitForSelector(sections(kind)+' .patrol-section-toggle');
+    if(await toggle.evaluate(el=>el.getAttribute('aria-expanded'))==='false')await toggle.click();
+    const open=await page.waitForSelector(historyEntry,{visible:true});
+    const previousOverflow=await page.evaluate(()=>document.scrollingElement.style.overflowY);
+    const previousY=await openHistoryByKeyboard(open);
+    const geometry=await page.$eval(historyModal,dialog=>{
+     const body=dialog.querySelector('.patrol-history-body');
+     const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
+     const innerScrollers=[...dialog.querySelectorAll('*')].filter(el=>/^(auto|scroll)$/.test(getComputedStyle(el).overflowY)
+       && el.scrollHeight>el.clientHeight+1);
+     const noHorizontalOverflow=[body,...dialog.querySelectorAll('.analytics-table-card,.patrol-history-filters,.patrol-history-results')]
+      .every(el=>el.scrollWidth<=el.clientWidth+1);
+     const filtersFit=[...body.querySelectorAll('input,select,button')].every(el=>{
+      const bounds=el.getBoundingClientRect();
+      const container=body.getBoundingClientRect();
+      return bounds.left>=container.left && bounds.right<=container.right;
+     });
+     const bounds=body.getBoundingClientRect();
+     return {headerY:header.y,headerHeight:header.height,top:body.scrollTop,oneScroller:innerScrollers.length===1 && innerScrollers[0]===body,
+       noHorizontalOverflow,filtersFit,wheelX:bounds.left+8,wheelY:bounds.top+65,touchX:bounds.left+bounds.width/2};
+    });
+    assert.equal(geometry.top,0);
+    assert.ok(geometry.oneScroller && geometry.noHorizontalOverflow && geometry.filtersFit,`History layout at ${width}px`);
+    await captureHistory(kind+'-history-'+width+'-filters');
+    await page.mouse.move(2,2);
     await page.mouse.wheel({deltaY:-150});
-    await page.waitForFunction(y=>window.scrollY<y,{timeout:8000},previousY);
-   }
+    assert.equal(await page.evaluate(()=>window.scrollY),previousY);
+    if(width!==1440){
+     const touch=await page.createCDPSession();
+     const point={x:geometry.touchX,y:geometry.wheelY+180};
+     await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+     for(let step=1;step<=5;step++){
+      await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...point,y:point.y-step*20}]});
+     }
+     await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+     await touch.detach();
+     await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,{timeout:8000},scrollBody);
+     await page.$eval(scrollBody,body=>body.scrollTo({top:body.scrollHeight,behavior:'instant'}));
+    }else{
+     await page.mouse.move(geometry.wheelX,geometry.wheelY);
+     await page.mouse.wheel({deltaY:10000});
+    }
+    await page.waitForFunction(selector=>{
+     const el=document.querySelector(selector);
+     return el.scrollTop+el.clientHeight>=el.scrollHeight-1;
+    },{timeout:8000},scrollBody);
+    const end=await page.$eval(historyModal,dialog=>{
+     const body=dialog.querySelector('.patrol-history-body').getBoundingClientRect();
+     const last=dialog.querySelector('.patrol-history-results').lastElementChild;
+     const bounds=last.getBoundingClientRect();
+     const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
+     const close=dialog.querySelector('.report-modal-header button').getBoundingClientRect();
+     return {last:last.textContent,fullyVisible:bounds.top>=body.top && bounds.bottom<=body.bottom,
+       headerY:header.y,headerHeight:header.height,closeVisible:close.top>=0 && close.bottom<=innerHeight};
+    });
+    assert.match(end.last,new RegExp(lastPoint));
+    assert.ok(end.fullyVisible && end.closeVisible);
+    assert.deepEqual([end.headerY,end.headerHeight],[geometry.headerY,geometry.headerHeight]);
+    await page.mouse.wheel({deltaY:700});
+    assert.equal(await page.evaluate(()=>window.scrollY),previousY);
+    await captureHistory(kind+'-history-'+width+'-last-record');
+    await page.$eval(historyClose,button=>button.focus({preventScroll:true}));
+    await checkHistoryKeyboard(previousY,[...historyControls,correctedLabel]);
+    assert.equal(await pressInModal(historyModal,previousY,'Shift+Tab'),correctedLabel);
+    const detailOriginScroll=await page.$eval(scrollBody,body=>body.scrollTop);
+    if(width===1440&&!completed)await page.click(historyRows+':last-child',{offset:{x:25,y:25}});
+    else await page.keyboard.press(width===390?'Enter':'Space');
+    await page.waitForSelector(detailsDialog);
+    assert.match(await page.$eval(detailsDialog,dialog=>dialog.textContent),new RegExp(lastPoint+'.*Synthetic reviewer amendment','s'));
+    const detailsClose='Close Patrol History Details';
+    const detailsContents='Patrol History Details contents';
+    assert.equal(await focusInModal(detailsDialog,previousY),detailsClose);
+    if(width===320)await captureHistory(kind+'-history-320-corrected-details');
+    assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsContents);
+    if(!completed)assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),'View Location');
+    assert.equal(await pressInModal(detailsDialog,previousY,'Tab'),detailsClose);
+    if(!completed)assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),'View Location');
+    assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsContents);
+    assert.equal(await pressInModal(detailsDialog,previousY,'Shift+Tab'),detailsClose);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector(detailsDialog,{hidden:true});
+    assert.equal(await page.$eval(correctedTrigger,button=>document.activeElement===button),true);
+    assert.equal(await page.$eval(scrollBody,body=>body.scrollTop),detailOriginScroll);
+    assert.equal(await pressInModal(historyModal,previousY,'Tab'),closeLabel);
+    await closeHistoryByKeyboard(open,previousY);
+    assert.equal(await page.evaluate(()=>document.scrollingElement.style.overflowY),previousOverflow);
+    if(width===1440){
+     await page.mouse.wheel({deltaY:-150});
+     await page.waitForFunction(y=>window.scrollY<y,{timeout:8000},previousY);
+    }
 
-   const filteredY=await openHistoryByKeyboard(open);
-   for(const id of ['from','to']){
-    await page.$eval('#missed-history-'+id,element=>{
-     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,'2026-12-18');
-     element.dispatchEvent(new Event('input',{bubbles:true}));
-     element.dispatchEvent(new Event('change',{bubbles:true}));
-    });
+    const filteredY=await openHistoryByKeyboard(open);
+    for(const id of ['from','to']){
+     await page.$eval('#'+kind+'-history-'+id,element=>{
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,'2026-12-18');
+      element.dispatchEvent(new Event('input',{bubbles:true}));
+      element.dispatchEvent(new Event('change',{bubbles:true}));
+     });
+    }
+    await page.select('#'+kind+'-history-point','1');
+    await page.select('#'+kind+'-history-type',completed?'recurring':'manual');
+    if(completed)await page.select('#completed-history-status','completed');
+    await pressButton(historyModal,'View Results');
+    await page.waitForFunction((selector,message)=>document.querySelector(selector)?.textContent.includes(message),{},scrollBody,
+     completed?'No completed patrols found for the selected filters.':'Select filters and press View Results.');
+    const query=patrolReads.findLast(url=>url.pathname==='/patrols/'+kind+'-history').searchParams;
+    const filterKeys=['site_id','from','to','point_id','type',...(completed?['status']:[])];
+    const filterValues=['1','2026-12-18','2026-12-18','1',...(completed?['recurring','completed']:['manual'])];
+    assert.deepEqual(filterKeys.map(key=>query.get(key)),filterValues);
+    assert.equal(await page.$(historyRows),null);
+    await page.$eval(historyClose,button=>button.focus({preventScroll:true}));
+    await checkHistoryKeyboard(filteredY);
+    if(width===320)await captureHistory(kind+'-history-320-empty');
+    {
+     // Verify the PDF supplied to the preview without launching Chromium's separate PDF viewer.
+     await page.evaluate(()=>{
+      const createObjectURL=URL.createObjectURL;
+      URL.createObjectURL=function(blob){
+       URL.createObjectURL=createObjectURL;
+       window.syntheticHistoryPdf=blob;
+       return createObjectURL.call(URL,new Blob(['<!doctype html><title>Synthetic PDF preview</title><button>PDF toolbar</button>'],{type:'text/html'}));
+      };
+     });
+     assert.equal(await pressInModal(historyModal,filteredY,'Shift+Tab'),'Print Report');
+     await page.keyboard.press('Enter');
+     await page.waitForSelector(reportDialog);
+     const preview=await page.waitForSelector(`iframe[title="${iframeTitle}"]`);
+     const previewFrame=await preview.contentFrame();
+     await previewFrame.waitForSelector('button');
+     assert.match(await preview.evaluate(frame=>frame.src),/^blob:/);
+     const pdf=await page.evaluate(async()=>{
+      const blob=window.syntheticHistoryPdf;
+      return {type:blob.type,header:await blob.slice(0,5).text()};
+     });
+     assert.deepEqual(pdf,{type:'application/pdf',header:'%PDF-'});
+     const printQuery=patrolReads.findLast(url=>url.pathname==='/patrols/'+kind+'-history/report/pdf').searchParams;
+     assert.deepEqual([...filterKeys,'preview'].map(key=>printQuery.get(key)),[...filterValues,'true']);
+     const reportClose='Close '+previewTitle;
+     assert.equal(await focusInModal(reportDialog,filteredY),reportClose);
+     assert.equal(await pressInModal(reportDialog,filteredY,'Shift+Tab'),'Download / Print Report');
+     assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),reportClose);
+     assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),iframeTitle);
+     assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),'Download / Print Report');
+     assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),reportClose);
+     await page.keyboard.press('Enter');
+     await page.waitForSelector(reportDialog,{hidden:true});
+     assert.equal(await focusInModal(historyModal,filteredY),'Print Report');
+    }
+    assert.equal(await pressInModal(historyModal,filteredY,'Tab'),closeLabel);
+    await closeHistoryByKeyboard(open,filteredY);
    }
-   await page.select('#missed-history-point','1');
-   await page.select('#missed-history-type','manual');
-   await pressButton(historyModal,'View Results');
-   await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Select filters and press View Results.'),{},scrollBody);
-   const query=patrolReads.findLast(url=>url.pathname==='/patrols/missed-history').searchParams;
-   assert.deepEqual(['site_id','from','to','point_id','type'].map(key=>query.get(key)),['1','2026-12-18','2026-12-18','1','manual']);
-   assert.equal(await page.$(historyRows),null);
-   await page.$eval(historyClose,button=>button.focus({preventScroll:true}));
-   await checkHistoryKeyboard(filteredY);
-   if(width===320)await captureHistory('missed-history-320-empty');
-   {
-    // Verify the PDF supplied to the preview without launching Chromium's separate PDF viewer.
-    await page.evaluate(()=>{
-     const createObjectURL=URL.createObjectURL;
-     URL.createObjectURL=function(blob){
-      URL.createObjectURL=createObjectURL;
-      window.syntheticMissedHistoryPdf=blob;
-      return createObjectURL.call(URL,new Blob(['<!doctype html><title>Synthetic PDF preview</title><button>PDF toolbar</button>'],{type:'text/html'}));
-     };
-    });
-    assert.equal(await pressInModal(historyModal,filteredY,'Shift+Tab'),'Print Report');
-    await page.keyboard.press('Enter');
-    await page.waitForSelector(reportDialog);
-    const preview=await page.waitForSelector('iframe[title="Missed Patrol History Report Preview"]');
-    const previewFrame=await preview.contentFrame();
-    await previewFrame.waitForSelector('button');
-    assert.match(await preview.evaluate(frame=>frame.src),/^blob:/);
-    const pdf=await page.evaluate(async()=>{
-     const blob=window.syntheticMissedHistoryPdf;
-     return {type:blob.type,header:await blob.slice(0,5).text()};
-    });
-    assert.deepEqual(pdf,{type:'application/pdf',header:'%PDF-'});
-    const printQuery=patrolReads.findLast(url=>url.pathname==='/patrols/missed-history/report/pdf').searchParams;
-    assert.deepEqual(['site_id','from','to','point_id','type','preview'].map(key=>printQuery.get(key)),['1','2026-12-18','2026-12-18','1','manual','true']);
-    const reportClose='Close Missed Patrol History Report Preview';
-    assert.equal(await focusInModal(reportDialog,filteredY),reportClose);
-    assert.equal(await pressInModal(reportDialog,filteredY,'Shift+Tab'),'Download / Print Report');
-    assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),reportClose);
-    assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),'Missed Patrol History Report Preview');
-    assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),'Download / Print Report');
-    assert.equal(await pressInModal(reportDialog,filteredY,'Tab'),reportClose);
-    await page.keyboard.press('Enter');
-    await page.waitForSelector(reportDialog,{hidden:true});
-    assert.equal(await focusInModal(historyModal,filteredY),'Print Report');
-   }
-   assert.equal(await pressInModal(historyModal,filteredY,'Tab'),'Close Missed Patrol History');
-   await closeHistoryByKeyboard(open,filteredY);
   }
-  longMissedHistory=false;
+  longHistoryKind=undefined;
   await page.setViewport({width:1440,height:940,hasTouch:false,isMobile:false});
 
   await nav('Dashboard');

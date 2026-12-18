@@ -100,12 +100,12 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   outline-offset: -2px;
 }
 
-.report-modal.missed-history-modal {
+.report-modal.patrol-history-modal {
   width: min(1100px, 100%);
   max-height: calc(100dvh - 48px);
 }
 
-:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header {
+:is(.patrol-history-modal, .patrol-report-preview, .patrol-history-details) .report-modal-header {
   flex: none;
   height: auto;
   min-height: 56px;
@@ -115,15 +115,15 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   overflow-wrap: anywhere;
 }
 
-:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header button {
+:is(.patrol-history-modal, .patrol-report-preview, .patrol-history-details) .report-modal-header button {
   flex: none;
 }
 
-:is(.missed-history-modal, .missed-report-preview, .patrol-history-details) .report-modal-header h2 {
+:is(.patrol-history-modal, .patrol-report-preview, .patrol-history-details) .report-modal-header h2 {
   color: inherit;
 }
 
-.report-modal:is(.missed-report-preview, .patrol-history-details) {
+.report-modal:is(.patrol-report-preview, .patrol-history-details) {
   box-sizing: border-box;
   height: 90vh;
   max-width: calc(100vw - 24px);
@@ -132,11 +132,11 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   color: var(--dashboard-page-text);
 }
 
-:is(.missed-report-preview, .patrol-history-details)::backdrop {
+:is(.patrol-report-preview, .patrol-history-details)::backdrop {
   background: rgba(0, 0, 0, 0.78);
 }
 
-.missed-report-preview-body {
+.patrol-report-preview-body {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -144,13 +144,23 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   padding: 16px;
 }
 
-.missed-report-preview-body iframe {
+.patrol-report-preview-body iframe {
   box-sizing: border-box;
   flex: 1;
   min-height: 0;
+  width: 100%;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 12px;
+  background: #fff;
 }
 
-:is(.missed-history-body, .patrol-history-details-body) {
+.patrol-report-preview-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+:is(.patrol-history-body, .patrol-history-details-body) {
   flex: 1 1 auto;
   min-height: 0;
   padding: 24px;
@@ -160,25 +170,29 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   overflow-wrap: anywhere;
 }
 
-:is(.missed-history-body, .patrol-history-details-body):focus-visible {
+:is(.patrol-history-body, .patrol-history-details-body):focus-visible {
   outline: 2px solid var(--dashboard-page-focus);
   outline-offset: -2px;
 }
 
-.missed-history-filters {
+.patrol-history-filters {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
   align-items: end;
 }
 
-.missed-history-filters :is(input, select) {
+.completed-history-filters {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.patrol-history-filters :is(input, select) {
   box-sizing: border-box;
   min-width: 0;
   max-width: 100%;
 }
 
-.missed-history-actions {
+.patrol-history-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
@@ -186,7 +200,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   margin-top: 22px;
 }
 
-.missed-history-results {
+.patrol-history-results {
   display: grid;
   gap: 10px;
   margin-top: 14px;
@@ -198,6 +212,13 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
   gap: 12px;
   align-items: center;
+}
+
+.completed-history-record-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1.1fr)) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
 }
 
 .missed-history-details-trigger {
@@ -409,19 +430,19 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
 
 @media (max-width: 768px) {
 
-  .report-modal-overlay.missed-history-overlay { padding: 12px; }
+  .report-modal-overlay.patrol-history-overlay { padding: 12px; }
 
-  .report-modal.missed-history-modal {
+  .report-modal.patrol-history-modal {
     max-height: calc(100dvh - 24px);
     border-radius: 14px;
   }
 
-  .missed-history-modal .report-modal-header { padding-inline: 14px; }
-  .missed-history-body { padding: 16px 12px 20px; }
-  .missed-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .missed-history-result { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .patrol-history-modal .report-modal-header { padding-inline: 14px; }
+  .patrol-history-body { padding: 16px 12px 20px; }
+  .patrol-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  :is(.missed-history-result, .completed-history-record-columns) { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 
-  .report-modal.missed-history-modal .analytics-table-card {
+  .report-modal.patrol-history-modal .analytics-table-card {
     overflow: visible !important;
   }
 
@@ -479,7 +500,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
 }
 
 @media (max-width: 480px) {
-  .missed-history-filters { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .patrol-history-filters { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 
 @media (max-width: 768px) {
