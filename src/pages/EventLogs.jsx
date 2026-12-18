@@ -13,8 +13,19 @@ function statusClass(status = "") {
   return status.toLowerCase().replaceAll(" ", "-");
 }
 
-function formatDateTime(date) {
+const shiftStatuses = {
+  scheduled: "Scheduled",
+  on_duty: "On Duty",
+  in_progress: "In Progress",
+  no_guard: "No Guard",
+  completed: "Completed",
+  partial_coverage: "Partial Coverage",
+  missed: "Missed",
+};
+
+function formatDateTime(date, timezone) {
   return new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -24,14 +35,17 @@ function formatDateTime(date) {
   }).format(date).replace(",", " ·");
 }
 
-function formatTime(value) {
+function formatTime(value, timezone) {
   if (!value) return null;
-  return new Date(value).toLocaleTimeString("el-GR", {
-    timeZone: "Europe/Athens",
+  const wallTime = /^\d{4}-\d{2}-\d{2}T[\d:.]+$/.test(value);
+  const instant = new Date(wallTime ? value + "Z" : value);
+  if (!Number.isFinite(instant.getTime())) return null;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: wallTime ? "UTC" : timezone,
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
-  });
+    hourCycle: "h23",
+  }).format(instant);
 }
 
 function formatMinutesDelay(minutes) {
@@ -48,47 +62,6 @@ function formatMinutesDelay(minutes) {
   const mins = value % 60;
 
   return `+${hours}h ${mins}m`;
-}
-
-function calculateDelayFromTimes(scheduledStart, loginTime) {
-  if (!scheduledStart || !loginTime) return "—";
-
-  const start = new Date(scheduledStart);
-  const login = new Date(loginTime);
-
-  if (Number.isNaN(start.getTime()) || Number.isNaN(login.getTime())) {
-    return "—";
-  }
-
-  const diffMinutes = Math.floor((login - start) / 60000);
-
-  console.log("SHIFT DELAY DEBUG");
-
-  return formatMinutesDelay(diffMinutes);
-}
-
-function getShiftDisplayStatus(shift) {
-  const now = new Date();
-  const start = shift.shift_start ? new Date(shift.shift_start) : null;
-  const end = shift.shift_end ? new Date(shift.shift_end) : null;
-
-  const coverageMinutes = Number(shift.coverage_minutes || 0);
-
-  if (start && now < start) return "Scheduled";
-
-  if (start && end && now >= start && now < end) {
-    if (shift.online) return "On Duty";
-    if (coverageMinutes > 0 || shift.check_in_time) return "In Progress";
-    return "No Guard";
-  }
-
-  if (end && now >= end) {
-    if (coverageMinutes === 0) return "Missed";
-    if (shift.coverage_status === "completed") return "Completed";
-    return "Partial Coverage";
-  }
-
-  return "Scheduled";
 }
 
 function getShiftNotes(shift, status) {
@@ -125,117 +98,102 @@ function getShiftNotes(shift, status) {
 
 export default function EventLogs({ permissions = [] }) {
   const [selectedSiteId, setSelectedSiteId] = useState("all");
-  const [selectedLog, setSelectedLog] = useState(null);
+  const [selectedLogId, setSelectedLogId] = useState(null);
+  const [selectedDay, setSelectedDay] = useState("");
   const [sites, setSites] = useState([]);
   const [logs, setLogs] = useState([]);
   const [now, setNow] = useState(new Date());
-
-  const loadData = async () => {
-  try {
-    const currentUser = readDashboardSession();
-    const sessionToken = getDashboardSessionToken(currentUser);
-    const user = { ...currentUser?.user, permissions };
-    if (!sessionToken) return;
-
-const [sitesRes, logsRes] = await Promise.all([
-  hasDashboardPermission(user, "sites.view") ? fetch(`${API_BASE_URL}/sites?include_archived=history`, {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }) : null,
-  hasDashboardPermission(user, "audit_logs.view") ? fetch(`${API_BASE_URL}/guards/shifts/history`, {
-    headers: {
-      Authorization: `Bearer ${sessionToken}`,
-    },
-  }) : null,
-]);
-      const sitesData = sitesRes ? await sitesRes.json() : { sites: [] };
-      const logsData = logsRes ? await logsRes.json() : { shifts: [] };
-
-      setSites(sitesData.sites || []);
-
-      const mappedLogs = (logsData.shifts || []).map((shift) => {
-        const latestSession =
-  shift.sessions && shift.sessions.length > 0
-    ? shift.sessions[shift.sessions.length - 1]
-    : null;
-
-const loginAt = latestSession
-  ? formatTime(latestSession.login_time)
-  : formatTime(shift.check_in_time);
-
-const logoutAt = latestSession
-  ? latestSession.logout_time
-    ? formatTime(latestSession.logout_time)
-    : null
-  : formatTime(shift.check_out_time);
-
-        const status = getShiftDisplayStatus(shift);
-
-        return {
-          id: shift.id,
-          guard: { fullName: shift.full_name || "Unknown Guard" },
-          site: {
-            name: shift.site_name || "Unknown Site",
-            location: shift.site_location || "—",
-          },
-          siteId: shift.site_id,
-          date: shift.shift_start
-            ? new Date(shift.shift_start).toISOString().split("T")[0]
-            : "—",
-          shift:
-  shift.shift_label ||
-  (shift.shift_start && shift.shift_end
-    ? `${formatTime(shift.shift_start)} – ${formatTime(shift.shift_end)}`
-    : "—"),
-loginAt: loginAt || "—",
-logoutAt,
-shiftDelay: latestSession?.login_time
-  ? calculateDelayFromTimes(shift.shift_start, latestSession.login_time)
-  : formatMinutesDelay(shift.login_delay_minutes),
-          status,
-          notes: getShiftNotes(shift, status),
-operationalStatus: shift.operational_status,
-evaluationStatus: shift.evaluation_status,
-displayStatus: shift.display_status,
-sessions: shift.sessions || [],
-coverageStatus: shift.coverage_status,
-coverageMinutes: shift.live_coverage_minutes ?? shift.coverage_minutes ?? 0,
-coveragePercent: shift.live_coverage_percent ?? shift.coverage_percent ?? 0,
-shiftMinutes: shift.shift_minutes ?? 0,
-uncoveredMinutes:
-  (shift.shift_minutes ?? 0) -
-  (shift.live_coverage_minutes ?? shift.coverage_minutes ?? 0),
-earlyLogoutMinutes: shift.early_logout_minutes,
-loginDelayMinutes: shift.login_delay_minutes,
-        };
-      });
-
-      setLogs(mappedLogs);
-    } catch (err) {
-      console.error("Event logs load error:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    }
-  };
+  const [timezone, setTimezone] = useState("Europe/Athens");
 
   useEffect(() => {
-    loadData();
+    const controller = new AbortController();
+    const loadData = async () => {
+      try {
+        const currentUser = readDashboardSession();
+        const sessionToken = getDashboardSessionToken(currentUser);
+        const user = { ...currentUser?.user, permissions };
+        if (!sessionToken) return;
 
+        const options = { headers: { Authorization: `Bearer ${sessionToken}` }, signal: controller.signal };
+        const dayQuery = selectedDay ? `?date=${encodeURIComponent(selectedDay)}` : "";
+        const [sitesRes, logsRes] = await Promise.all([
+          hasDashboardPermission(user, "sites.view")
+            ? fetch(`${API_BASE_URL}/sites?include_archived=history`, options) : null,
+          hasDashboardPermission(user, "audit_logs.view")
+            ? fetch(`${API_BASE_URL}/guards/shifts/history${dayQuery}`, options) : null,
+        ]);
+        if ((sitesRes && !sitesRes.ok) || (logsRes && !logsRes.ok)) return;
+        const sitesData = sitesRes ? await sitesRes.json() : { sites: [] };
+        const logsData = logsRes ? await logsRes.json() : { shifts: [] };
+        if (controller.signal.aborted) return;
+        setSites(sitesData.sites || []);
+        const companyTimezone = logsData.timezone || logsData.shifts?.[0]?.timezone || "Europe/Athens";
+        setTimezone(companyTimezone);
+        setLogs((logsData.shifts || []).map((shift) => {
+          const zone = shift.timezone || companyTimezone;
+          const sessions = shift.sessions || [];
+          const latest = sessions.at(-1);
+          const login = latest ? latest.login_at || latest.login_time : shift.check_in_at || shift.check_in_time;
+          const logout = latest ? latest.logout_at || latest.logout_time : shift.check_out_at || shift.check_out_time;
+          const start = formatTime(shift.shift_start_at || shift.shift_start, zone);
+          const end = formatTime(shift.shift_end_at || shift.shift_end, zone);
+          const status = shiftStatuses[shift.display_status] || "—";
+          const coverageMinutes = shift.live_coverage_minutes ?? shift.coverage_minutes ?? 0;
+          const coveragePercent = shift.live_coverage_percent ?? shift.coverage_percent ?? 0;
+          return {
+            id: shift.shift_key ?? shift.id,
+            guard: { fullName: shift.full_name || "Unknown Guard" },
+            site: {
+              name: shift.site_name || "Unknown Site",
+              location: shift.site_location || "—",
+            },
+            siteId: shift.site_id,
+            timezone: zone,
+            date: shift.shift_date || shift.shift_start?.slice(0, 10) || "—",
+            shift: start && end ? `${start} – ${end}` : shift.shift_label || "—",
+            loginAt: formatTime(login, zone) || "—",
+            logoutAt: formatTime(logout, zone),
+            shiftDelay: formatMinutesDelay(shift.login_delay_minutes),
+            status,
+            notes: getShiftNotes({ coverage_minutes: coverageMinutes, coverage_percent: coveragePercent }, status),
+            sessions,
+            sessionStatus: latest?.session_status || (shift.online ? "active" : null),
+            coverageMinutes,
+            coveragePercent,
+            shiftMinutes: shift.shift_minutes ?? 0,
+            uncoveredMinutes: Math.max(0, (shift.shift_minutes ?? 0) - coverageMinutes),
+            earlyLogoutMinutes: shift.early_logout_minutes,
+            loginDelayMinutes: shift.login_delay_minutes,
+          };
+        }));
+      } catch (err) {
+        if (err.name !== "AbortError") {
+          console.error("Event logs load error:", { code: /^[0-9A-Z]{5}$/.test(err?.code || "") ? err.code : "INTERNAL" });
+        }
+      }
+    };
+    loadData();
     const timer = setInterval(() => {
       setNow(new Date());
       loadData();
     }, 10000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [selectedDay, permissions]);
 
-    return () => clearInterval(timer);
-  }, []);
-
+  const selectedLog = logs.find(log => log.id === selectedLogId);
   const filteredLogs =
     selectedSiteId === "all"
       ? logs
       : logs.filter((log) => String(log.siteId) === String(selectedSiteId));
 
-  const activeSessionsCount = filteredLogs.filter(
-  (log) => log.status === "On Duty"
-).length;
+  const activeSessionsCount = new Set(filteredLogs.flatMap(log =>
+    log.sessions.filter(session => session.session_status === "active")
+      .map(session => session.guard_session_id)
+  )).size + filteredLogs.filter(log => log.sessionStatus === "active" &&
+    log.sessions.every(session => !session.session_status)).length;
 
 const completedShifts = filteredLogs.filter(
   (log) => log.status === "Completed"
@@ -258,7 +216,7 @@ const missedLogouts = filteredLogs.filter(
 
   return (
     <div className="event-logs-page">
-      <PageHeader divider title="Event Logs" subtitle="Guard login, logout and shift attendance history by site." meta={<div className="eventlogs-live-clock"><span>Live Clock and Date</span><strong>{formatDateTime(now)}</strong></div>} />
+      <PageHeader divider title="Event Logs" subtitle="Guard login, logout and shift attendance history by site." meta={<div className="eventlogs-live-clock"><span>Live Clock and Date</span><strong>{formatDateTime(now, timezone)}</strong></div>} />
 
       <section className="event-site-tabs">
         <button
@@ -280,6 +238,21 @@ const missedLogouts = filteredLogs.filter(
       </section>
 
       <section className="event-logs-context">
+        <div className="event-logs-day-filter">
+          <label>
+            Shift date{" "}
+            <input type="date" value={selectedDay} onChange={(event) => {
+              setLogs([]);
+              setSelectedLogId(null);
+              setSelectedDay(event.target.value);
+            }} />
+          </label>
+          {selectedDay && <button type="button" onClick={() => {
+            setLogs([]);
+            setSelectedLogId(null);
+            setSelectedDay("");
+          }}>Today</button>}
+        </div>
         <h2>{selectedSite ? selectedSite.name : "All Sites"}</h2>
         <p>
           {selectedSite
@@ -331,7 +304,7 @@ const missedLogouts = filteredLogs.filter(
             <div
               key={log.id}
               className="event-log-row"
-              onClick={() => setSelectedLog(log)}
+              onClick={() => setSelectedLogId(log.id)}
             >
               <span>{log.guard.fullName}</span>
               <span>{log.site.name}</span>
@@ -357,11 +330,11 @@ const missedLogouts = filteredLogs.filter(
       </section>
 
       {selectedLog && (
-        <div className="modal-backdrop" onClick={() => setSelectedLog(null)}>
+        <div className="modal-backdrop" onClick={() => setSelectedLogId(null)}>
           <div className="event-log-modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>{selectedLog.guard.fullName}</h2>
-              <button onClick={() => setSelectedLog(null)}>×</button>
+              <button onClick={() => setSelectedLogId(null)}>×</button>
             </div>
 
             <div className="event-log-modal-grid">
@@ -373,7 +346,7 @@ const missedLogouts = filteredLogs.filter(
               <p>
                 <span>Logout Time</span>
                 {selectedLog.logoutAt ||
-  (selectedLog.status === "On Duty" ? "Still active" : "—")}
+  (selectedLog.sessionStatus === "active" ? "Still active" : selectedLog.sessionStatus === "expired" ? "Access expired" : "—")}
               </p>
               <p><span>Shift Delay</span>{selectedLog.shiftDelay}</p>
               <p><span>Status</span>{selectedLog.status}</p>
@@ -426,10 +399,11 @@ const missedLogouts = filteredLogs.filter(
       <div key={session.guard_session_id || index} style={{ marginTop: "10px" }}>
         <p><strong>Session {index + 1}</strong></p>
         <p>Guard: {session.guard_name || "Unknown Guard"}</p>
-        <p>Login: {formatTime(session.login_time) || "—"}</p>
+        <p>Login: {formatTime(session.login_at || session.login_time, selectedLog.timezone) || "—"}</p>
         <p>
           Logout:{" "}
-          {session.logout_time ? formatTime(session.logout_time) : "Active"}
+          {formatTime(session.logout_at || session.logout_time, selectedLog.timezone) ||
+            (session.session_status === "expired" ? "Access expired" : session.session_status === "closed" ? "—" : "Active")}
         </p>
         <p>
   Coverage: {session.coverage_minutes ?? 0} / {selectedLog.shiftMinutes ?? 0} min (

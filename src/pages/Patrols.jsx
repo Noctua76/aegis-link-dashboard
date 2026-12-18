@@ -5,6 +5,7 @@ import QRCode from "qrcode";
 import { useEffect, useRef, useState } from "react";
 import "./Patrols.css";
 import { API_BASE_URL } from "../config/api";
+import { companyPatrolDate, patrolDateTime, patrolStatusLabel, patrolTypeLabel } from "../utils/patrolPresentation";
 import {
   getDashboardAuthHeaders,
   hasDashboardPermission,
@@ -14,28 +15,12 @@ import {
 const GUARD_PATROL_URL =
   "https://guard.aegislink.noctuacore.ai/patrol.html";
 const getAuthHeaders = () => getDashboardAuthHeaders();
-const formatCompletedStatus = (status) => {
-  if (status === "completed_late") return "Completed Late";
-  return "Completed";
-};
-const formatPatrolStatus = (status) => ({
-  completed: "Completed",
-  completed_late: "Late Completed",
-  missed: "Missed",
-  active: "Active",
-  scheduled: "Scheduled",
-})[status] || status || "-";
 
 const nextPatrolStatuses = {
   scheduled: ["Scheduled", "scheduled"],
   due_soon: ["Due Soon", "due-soon"],
   overdue: ["Overdue", "overdue"],
 };
-
-const athensDate = new Intl.DateTimeFormat("el-GR", { timeZone: "Europe/Athens" });
-const athensTime = new Intl.DateTimeFormat("el-GR", {
-  timeZone: "Europe/Athens", hour: "2-digit", minute: "2-digit",
-});
 
 function PatrolSummaryTile({ title, onClick, children }) {
   const Tile = onClick ? "button" : "div";
@@ -47,14 +32,15 @@ function PatrolSummaryTile({ title, onClick, children }) {
   );
 }
 
-function PatrolSummaryTime({ date, status, tone }) {
-  const timestamp = date && new Date(date);
-  if (!timestamp || !Number.isFinite(timestamp.getTime())) return <span className="patrol-summary-empty">–</span>;
+function PatrolSummaryTime({ date, status, tone, timezone, type }) {
+  const time = patrolDateTime(date, timezone, "time");
+  if (time === "-") return <span className="patrol-summary-empty">–</span>;
   return <>
-    <span className="patrol-summary-time">{athensTime.format(timestamp)}</span>
+    <span className="patrol-summary-time">{time}</span>
     <span className="patrol-summary-meta">
-      <span className="patrol-summary-date">{athensDate.format(timestamp)}</span>
+      <span className="patrol-summary-date">{patrolDateTime(date, timezone, "date")}</span>
       {status && <span className={`patrol-summary-status ${tone}`}>● {status}</span>}
+      {type && <span>{patrolTypeLabel(type)}</span>}
     </span>
   </>;
 }
@@ -63,6 +49,17 @@ function recordedCoordinate(value, limit) {
   if (typeof value !== "number" && typeof value !== "string") return null;
   const text = String(value).trim();
   return /^-?\d+(?:\.\d+)?$/.test(text) && Math.abs(Number(text)) <= limit ? text : null;
+}
+
+function historyPointOptions(site) {
+  return site.patrol_points || [...new Map((site.upcoming_patrols || [])
+    .filter(row => row.point_id).map(row => [row.point_id, row])).values()];
+}
+
+function findDisplayedOccurrence(sites, siteId, key) {
+  const site = sites.find(item => item.site_id === siteId);
+  return site?.upcoming_patrols?.find(row => row.occurrence_key === key) ||
+    site?.completed_patrols?.find(row => row.occurrence_key === key);
 }
 
 function Patrols({ permissions = [], initialMissedScope = null }) {
@@ -107,16 +104,18 @@ const [completedHistoryStatus, setCompletedHistoryStatus] = useState("all");
 const [completedReportPreviewUrl, setCompletedReportPreviewUrl] = useState("");
 const [completedReportPreviewOpen, setCompletedReportPreviewOpen] = useState(false);
   const [patrolHistory, setPatrolHistory] = useState([]);
-const [historyLoading, setHistoryLoading] = useState(false);
 const [detailsLoading, setDetailsLoading] = useState(false);
 const [selectedQr, setSelectedQr] = useState(null);
 const [qrImageUrl, setQrImageUrl] = useState("");
 const [randomScheduleSiteId, setRandomScheduleSiteId] = useState("");
-const [randomScheduleDate, setRandomScheduleDate] = useState(() => new Date().toISOString().slice(0, 10));
+const [randomScheduleDate, setRandomScheduleDate] = useState(() => companyPatrolDate());
 const [randomSchedule, setRandomSchedule] = useState(null);
 const [randomScheduleAction, setRandomScheduleAction] = useState("");
 const [randomScheduleMessage, setRandomScheduleMessage] = useState("");
 const randomScheduleRequest = useRef(null);
+const randomScheduleSelection = useRef(null);
+const randomDateEdited = useRef(false);
+const companyDateInitialized = useRef(false);
 const scheduleVisible = Boolean(randomSchedule?.days.length);
 const recordedLatitude = recordedCoordinate(selectedLastPatrol?.last_patrol_latitude, 90);
 const recordedLongitude = recordedCoordinate(selectedLastPatrol?.last_patrol_longitude, 180);
@@ -166,58 +165,106 @@ useEffect(() => {
   return () => controller.abort();
 }, [selectedLastPatrol, recordedGpsUrl, scanLocationEnabled]);
 
-useEffect(() => () => randomScheduleRequest.current?.abort(), []);
-
-  useEffect(() => {
+useEffect(() => {
+  const controller = new AbortController();
+  let reading = false;
+  let readingSchedule = false;
+  let readingLegacyHistory = false;
+  const readSchedule = async () => {
+    const selection = randomScheduleSelection.current;
+    if (!selection || randomScheduleRequest.current || readingSchedule) return;
+    readingSchedule = true;
+    try {
+      const response = await fetch(`${API_BASE_URL}/patrols/random-schedules?${selection}`, {
+        headers: getAuthHeaders(), signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!controller.signal.aborted && selection === randomScheduleSelection.current &&
+          data.status === "ok" && Array.isArray(data.days) && Array.isArray(data.occurrences)) {
+        setRandomSchedule(data);
+        if (!data.days.length) {
+          randomScheduleSelection.current = null;
+          setRandomScheduleMessage("No Random Patrol schedule was generated for this Site and Date.");
+        }
+      }
+    } catch {
+      // Retain the last successful view during an automatic refresh failure.
+    } finally {
+      readingSchedule = false;
+    }
+  };
+  const loadLegacyPatrolHistory = async () => {
+    if (readingLegacyHistory) return;
+    readingLegacyHistory = true;
+    try {
+      const response = await fetch(`${API_BASE_URL}/patrols/completed-history`, {
+        headers: getAuthHeaders(), signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!controller.signal.aborted && data.status === "ok") {
+        setPatrolHistory(data.history || []);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error("Failed loading patrol history:", { code: /^[0-9A-Z]{5}$/.test(error?.code || '') ? error.code : 'INTERNAL' });
+      }
+    } finally {
+      readingLegacyHistory = false;
+    }
+  };
   const loadPatrolSites = async () => {
+    if (reading) return;
+    reading = true;
     try {
       const response = await fetch(`${API_BASE_URL}/patrols/sites`, {
-  headers: getAuthHeaders(),
-});
+        headers: getAuthHeaders(), signal: controller.signal,
+      });
       const data = await response.json();
-
+      if (controller.signal.aborted) return;
       const available = response.ok && data.status === "ok";
       setScanLocationEnabled(available && data.scan_location_enabled === true);
       if (available) {
-        setPatrolSites(currentSites(data.sites));
+        const sites = currentSites(data.sites);
+        setPatrolSites(sites);
+        setSelectedNextPatrol(selection => {
+          if (!selection?.next_patrol_occurrence_key) return selection;
+          const row = findDisplayedOccurrence(sites, selection.site_id, selection.next_patrol_occurrence_key);
+          return row ? { ...selection, patrol_status: row.status || row.display_status } : null;
+        });
+        setSelectedOverduePatrol(selection => {
+          if (!selection?.occurrence_key) return selection;
+          const row = findDisplayedOccurrence(sites, selection.site_id, selection.occurrence_key);
+          return row ? { ...selection, status: row.status || row.display_status, delay_minutes: row.delay_minutes } : null;
+        });
         setArchivedHistorySites(Array.isArray(data.archived_history_sites) ? data.archived_history_sites : []);
+        if (!companyDateInitialized.current && sites[0]?.local_date) {
+          if (!randomDateEdited.current) setRandomScheduleDate(sites[0].local_date);
+          companyDateInitialized.current = true;
+        }
+
+        if (sites.some(site => site.completed_count == null)) void loadLegacyPatrolHistory();
+        void readSchedule();
       }
     } catch (err) {
-      setScanLocationEnabled(false);
-      console.error("Failed loading patrol sites:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadPatrolHistory = async () => {
-    setHistoryLoading(true);
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/patrols/completed-history`, {
-  headers: getAuthHeaders(),
-});
-      const data = await response.json();
-
-      if (data.status === "ok") {
-        setPatrolHistory(data.history || []);
+      if (!controller.signal.aborted) {
+        setScanLocationEnabled(false);
+        console.error("Failed loading patrol sites:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
       }
-    } catch (err) {
-      console.error("Failed loading patrol history:", {code: /^[0-9A-Z]{5}$/.test(err?.code || '') || ['ECONNREFUSED','ECONNRESET','ETIMEDOUT','ENOTFOUND'].includes(err?.code) ? err.code : 'INTERNAL'});
     } finally {
-      setHistoryLoading(false);
+      reading = false;
+      if (!controller.signal.aborted) setLoading(false);
     }
   };
 
   loadPatrolSites();
-  loadPatrolHistory();
-
-  const interval = setInterval(() => {
-  loadPatrolSites();
-  loadPatrolHistory();
-}, 5000);
-
-  return () => clearInterval(interval);
+  const interval = setInterval(loadPatrolSites, 5000);
+  return () => {
+    clearInterval(interval);
+    controller.abort();
+    randomScheduleRequest.current?.abort();
+  };
 }, []);
 
   const openSiteDetails = async (siteId) => {
@@ -421,6 +468,7 @@ const printQrCard = async (pointId) => {
 };
 
 const clearRandomSchedule = () => {
+  randomScheduleSelection.current = null;
   randomScheduleRequest.current?.abort();
   randomScheduleRequest.current = null;
   setRandomSchedule(null);
@@ -458,6 +506,7 @@ const runRandomScheduleAction = async (action) => {
         throw new Error(failureMessage);
       }
       setRandomSchedule(data);
+      if (data.days.length) randomScheduleSelection.current = params;
       if (!data.days.length) {
         setRandomScheduleMessage("No Random Patrol schedule was generated for this Site and Date.");
       } else if (!data.occurrences.length) {
@@ -918,6 +967,8 @@ const downloadCompletedReport = async () => {
             <span>Site</span>
             <select value={randomScheduleSiteId} onChange={(event) => {
               setRandomScheduleSiteId(event.target.value);
+              const site = patrolSites.find(candidate => String(candidate.site_id) === event.target.value);
+              if (!randomDateEdited.current && site?.local_date) setRandomScheduleDate(site.local_date);
               clearRandomSchedule();
             }}>
               <option value="">Select Site</option>
@@ -927,6 +978,7 @@ const downloadCompletedReport = async () => {
           <label>
             <span>Date</span>
             <input type="date" value={randomScheduleDate} onChange={(event) => {
+              randomDateEdited.current = true;
               setRandomScheduleDate(event.target.value);
               clearRandomSchedule();
             }} />
@@ -965,10 +1017,11 @@ const downloadCompletedReport = async () => {
                 {randomSchedule.occurrences.map((occurrence) => (
                   <tr key={occurrence.occurrence_id}>
                     <td>{occurrence.point_name}</td>
-                    <td>Random</td>
-                    <td>{new Date(occurrence.scheduled_at).toLocaleString("el-GR")}</td>
-                    <td>{formatPatrolStatus(occurrence.status)}</td>
-                    <td>{occurrence.completed_at ? new Date(occurrence.completed_at).toLocaleString("el-GR") : "-"}</td>
+                    <td>{patrolTypeLabel(occurrence.schedule_type || "random")}</td>
+                    <td>{patrolDateTime(occurrence.scheduled_at_utc || occurrence.scheduled_at,
+                      occurrence.timezone || randomSchedule.site?.timezone)}</td>
+                    <td>{patrolStatusLabel(occurrence.status)}</td>
+                    <td>{patrolDateTime(occurrence.completed_at, occurrence.timezone || randomSchedule.site?.timezone)}</td>
                     <td>{occurrence.delay_minutes == null ? "-" : `${occurrence.delay_minutes} min`}</td>
                     <td>{occurrence.guard_name || "-"}</td>
                   </tr>
@@ -995,7 +1048,7 @@ const downloadCompletedReport = async () => {
         <div style={{ display: "grid", gap: "16px" }}>
           {patrolSites.map((site) => {
   const activePatrols = (site.upcoming_patrols || []).filter(
-  (patrol) => patrol.status !== "overdue" && patrol.status !== "missed"
+  (patrol) => patrol.status === "scheduled" || patrol.status === "due_soon"
 );
 
 const overduePatrols = (site.upcoming_patrols || []).filter(
@@ -1004,17 +1057,10 @@ const overduePatrols = (site.upcoming_patrols || []).filter(
 
 const now = new Date();
 
-const missedPatrols = (site.upcoming_patrols || []).filter((patrol) => {
-  if (patrol.status !== "missed") return false;
-
-  const scheduledAt = new Date(patrol.scheduled_at);
-  const diffHours = (now - scheduledAt) / (1000 * 60 * 60);
-
-  return diffHours <= 24;
-});
+const missedPatrols = (site.upcoming_patrols || []).filter((patrol) => patrol.status === "missed");
 
 const visibleMissedPatrols = missedPatrols.slice(-5).reverse();
-const completedPatrolsForSite = patrolHistory.filter((entry) => {
+const completedPatrolsForSite = site.completed_patrols || patrolHistory.filter((entry) => {
   if (Number(entry.site_id) !== Number(site.site_id)) return false;
 
   const patrolTime = new Date(entry.patrol_time);
@@ -1024,6 +1070,7 @@ const completedPatrolsForSite = patrolHistory.filter((entry) => {
 });
 
 const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
+const completedCount = site.completed_count ?? completedPatrolsForSite.length;
 
   return (
             <div
@@ -1048,10 +1095,11 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
                   <span className="patrol-kpi-value">{site.generated_qrs ?? "–"}</span>
                 </PatrolSummaryTile>
                 <PatrolSummaryTile title="Last Patrol" onClick={site.last_patrol ? () => setSelectedLastPatrol(site) : undefined}>
-                  <PatrolSummaryTime date={site.last_patrol} status="Completed" tone="completed" />
+                  <PatrolSummaryTime date={site.last_patrol_utc || site.last_patrol} timezone={site.timezone}
+                    type={site.last_patrol_type} status={patrolStatusLabel(site.last_patrol_status || "completed")} tone="completed" />
                 </PatrolSummaryTile>
                 <PatrolSummaryTile title="Next Patrol" onClick={site.next_patrol ? () => setSelectedNextPatrol(site) : undefined}>
-                  <PatrolSummaryTime date={site.next_patrol}
+                  <PatrolSummaryTime date={site.next_patrol} timezone={site.timezone} type={site.next_patrol_type}
                     status={nextPatrolStatuses[site.patrol_status]?.[0]} tone={nextPatrolStatuses[site.patrol_status]?.[1]} />
                 </PatrolSummaryTile>
               </div>
@@ -1107,7 +1155,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
       <div style={{ display: "grid", gap: "10px" }}>
         {activePatrols.map((patrol, index) => (
           <div
-            key={`active-${patrol.schedule_type}-${patrol.point_id}-${index}`}
+            key={patrol.occurrence_key || `active-${patrol.schedule_type}-${patrol.point_id}-${index}`}
             className="patrol-queue-row"
             style={{
               display: "grid",
@@ -1142,9 +1190,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
                     : "1px solid rgba(96,165,250,0.35)",
               }}
             >
-              {patrol.schedule_type === "manual"
-                ? "Extra Patrol"
-                : "Routine Patrol"}
+              {patrolTypeLabel(patrol.schedule_type)}
             </span>
 
             <div>
@@ -1157,15 +1203,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
                   marginTop: "3px",
                 }}
               >
-                {new Date(patrol.scheduled_at).toLocaleDateString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })}{" "}
-                ·{" "}
-                {new Date(patrol.scheduled_at).toLocaleTimeString("el-GR", {
-                  timeZone: "Europe/Athens",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {patrolDateTime(patrol.scheduled_at, patrol.timezone || site.timezone)}
               </div>
             </div>
 
@@ -1178,7 +1216,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
                 whiteSpace: "nowrap",
               }}
             >
-              ● {patrol.status === "due_soon" ? "Due Soon" : "Scheduled"}
+              ● {patrolStatusLabel(patrol.status)}
             </span>
           </div>
         ))}
@@ -1247,7 +1285,7 @@ const visibleCompletedPatrols = completedPatrolsForSite.slice(0, 6);
       <div style={{ display: "grid", gap: "10px" }}>
         {overduePatrols.map((patrol, index) => (
           <div
-  key={`overdue-${patrol.schedule_type}-${patrol.point_id}-${index}`}
+  key={patrol.occurrence_key || `overdue-${patrol.schedule_type}-${patrol.point_id}-${index}`}
   onClick={() =>
     setSelectedOverduePatrol({
       assigned_guard: patrol.assigned_guard,
@@ -1260,6 +1298,9 @@ shift_label: patrol.shift_label,
       point_name: patrol.point_name,
       schedule_type: patrol.schedule_type,
       scheduled_at: patrol.scheduled_at,
+      occurrence_key: patrol.occurrence_key,
+      timezone: patrol.timezone || site.timezone,
+      delay_minutes: patrol.delay_minutes,
       status: patrol.status,
     })
   }
@@ -1297,9 +1338,7 @@ shift_label: patrol.shift_label,
                     : "1px solid rgba(96,165,250,0.35)",
               }}
             >
-              {patrol.schedule_type === "manual"
-                ? "Extra Patrol"
-                : "Routine Patrol"}
+              {patrolTypeLabel(patrol.schedule_type)}
             </span>
 
             <div>
@@ -1312,15 +1351,7 @@ shift_label: patrol.shift_label,
                   marginTop: "3px",
                 }}
               >
-                {new Date(patrol.scheduled_at).toLocaleDateString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })}{" "}
-                ·{" "}
-                {new Date(patrol.scheduled_at).toLocaleTimeString("el-GR", {
-                  timeZone: "Europe/Athens",
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {patrolDateTime(patrol.scheduled_at, patrol.timezone || site.timezone)}
               </div>
             </div>
 
@@ -1444,7 +1475,7 @@ shift_label: patrol.shift_label,
     <div style={{ display: "grid", gap: "10px" }}>
       {visibleMissedPatrols.map((patrol, index) => (
         <div
-          key={`missed-${patrol.schedule_type}-${patrol.point_id}-${index}`}
+          key={patrol.occurrence_key || `missed-${patrol.schedule_type}-${patrol.point_id}-${index}`}
           style={{
             padding: "12px",
             borderRadius: "14px",
@@ -1461,9 +1492,7 @@ shift_label: patrol.shift_label,
               fontSize: "13px",
             }}
           >
-            {new Date(patrol.scheduled_at).toLocaleString("el-GR", {
-              timeZone: "Europe/Athens",
-            })}
+            {patrolDateTime(patrol.scheduled_at, patrol.timezone || site.timezone)}
           </div>
 
           <div
@@ -1474,7 +1503,7 @@ shift_label: patrol.shift_label,
               fontWeight: 800,
             }}
           >
-            ● Missed Patrol
+            ● {patrolStatusLabel(patrol.status)} · {patrolTypeLabel(patrol.schedule_type)}
           </div>
         </div>
       ))}
@@ -1494,7 +1523,7 @@ shift_label: patrol.shift_label,
   )}
 
 </div></PatrolSection>
-<PatrolSection key={`${site.site_id}:completed`} siteId={site.site_id} sectionId="completed" title="Completed Patrols" count={completedPatrolsForSite.length}><div
+<PatrolSection key={`${site.site_id}:completed`} siteId={site.site_id} sectionId="completed" title="Completed Patrols" count={completedCount}><div
   style={{
     marginTop: "20px",
     padding: "16px",
@@ -1522,7 +1551,8 @@ shift_label: patrol.shift_label,
           fontSize: "13px",
         }}
       >
-        Completed patrols recorded within the last 24 hours.
+        {site.completed_count == null ? "Completed patrols recorded within the last 24 hours." :
+          "Completed patrols for the site’s current day."}
       </p>
     </div>
 
@@ -1568,7 +1598,7 @@ shift_label: patrol.shift_label,
           fontWeight: 800,
         }}
       >
-        {completedPatrolsForSite.length} Completed
+        {completedCount} Completed
       </span>
     </div>
   </div>
@@ -1596,9 +1626,11 @@ shift_label: patrol.shift_label,
               fontSize: "13px",
             }}
           >
-            {new Date(entry.patrol_time).toLocaleString("el-GR", {
-              timeZone: "Europe/Athens",
-            })}
+            {patrolDateTime(entry.completed_at_utc || entry.patrol_time, entry.timezone || site.timezone)}
+            {entry.scheduled_at_utc && <div>
+              Scheduled: {patrolDateTime(entry.scheduled_at_utc, entry.timezone || site.timezone)}
+            </div>}
+
 
             <div
   style={{
@@ -1609,7 +1641,7 @@ shift_label: patrol.shift_label,
     textTransform: "uppercase",
   }}
 >
-  {entry.schedule_type === "manual" ? "Extra Patrol" : "Routine Patrol"}
+  {patrolTypeLabel(entry.schedule_type)}
 </div>
           </div>
 
@@ -1642,7 +1674,8 @@ shift_label: patrol.shift_label,
         border: "1px dashed rgba(255,255,255,0.12)",
       }}
     >
-      No completed patrols in the last 24 hours.
+      {site.completed_count == null ? "No completed patrols in the last 24 hours." :
+        "No completed patrols for the site’s current day."}
     </div>
   )}
 </div></PatrolSection>
@@ -1743,16 +1776,18 @@ shift_label: patrol.shift_label,
           </p>
 
           <p>
-            <strong>Scheduled:</strong>{" "}
-            {selectedOverduePatrol.scheduled_at
-              ? new Date(selectedOverduePatrol.scheduled_at).toLocaleString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })
-              : "-"}
+            <strong>Type:</strong>{" "}
+            {patrolTypeLabel(selectedOverduePatrol.schedule_type)}
           </p>
 
           <p>
-            <strong>Status:</strong> Overdue
+            <strong>Scheduled:</strong>{" "}
+            {patrolDateTime(selectedOverduePatrol.scheduled_at, selectedOverduePatrol.timezone)}
+          </p>
+
+          <p>
+            <strong>Status:</strong>{" "}
+            {patrolStatusLabel(selectedOverduePatrol.status)}
           </p>
 
           <p>
@@ -1767,7 +1802,7 @@ shift_label: patrol.shift_label,
 
           <p>
             <strong>Minutes Late:</strong>{" "}
-            {selectedOverduePatrol.scheduled_at
+            {selectedOverduePatrol.delay_minutes ?? (selectedOverduePatrol.scheduled_at
               ? Math.max(
                   0,
                   Math.floor(
@@ -1776,7 +1811,7 @@ shift_label: patrol.shift_label,
                       60000
                   )
                 )
-              : "-"}
+              : "-")}
           </p>
 
           <p>
@@ -1860,13 +1895,7 @@ shift_label: patrol.shift_label,
         style={{ width: "100%" }}
       >
         <option value="">All Points</option>
-        {(selectedMissedHistorySite.upcoming_patrols || [])
-          .filter(
-            (patrol, index, arr) =>
-              patrol.point_id &&
-              arr.findIndex((p) => p.point_id === patrol.point_id) === index
-          )
-          .map((patrol) => (
+        {historyPointOptions(selectedMissedHistorySite).map((patrol) => (
             <option key={patrol.point_id} value={patrol.point_id}>
               {patrol.point_name}
             </option>
@@ -1885,7 +1914,7 @@ shift_label: patrol.shift_label,
       >
         <option value="all">All Patrols</option>
         <option value="recurring">Routine Patrols</option>
-        <option value="manual">Manual Patrols</option>
+        <option value="manual">Extra Patrols</option>
         <option value="random">Random Patrols</option>
       </select>
     </div>
@@ -1987,7 +2016,7 @@ shift_label: patrol.shift_label,
                         fontSize: "13px",
                       }}
                     >
-                      {entry.scheduled_at_display}
+                      {patrolDateTime(entry.scheduled_at_utc || entry.scheduled_at_display, entry.timezone)}
                     </div>
                   </div>
 
@@ -2004,11 +2033,7 @@ shift_label: patrol.shift_label,
   )}
   <div>
     Type:{" "}
-    {entry.schedule_type === "manual"
-      ? "Manual Patrol"
-      : entry.schedule_type === "random"
-      ? "Random Patrol"
-      : "Routine Patrol"}
+    {patrolTypeLabel(entry.schedule_type)}
   </div>
 </div>
 
@@ -2117,14 +2142,7 @@ shift_label: patrol.shift_label,
                 style={{ width: "100%" }}
               >
                 <option value="">All Points</option>
-                {(selectedCompletedHistorySite.upcoming_patrols || [])
-                  .filter(
-                    (patrol, index, arr) =>
-                      patrol.point_id &&
-                      arr.findIndex((p) => p.point_id === patrol.point_id) ===
-                        index
-                  )
-                  .map((patrol) => (
+                {historyPointOptions(selectedCompletedHistorySite).map((patrol) => (
                     <option key={patrol.point_id} value={patrol.point_id}>
                       {patrol.point_name}
                     </option>
@@ -2143,7 +2161,7 @@ shift_label: patrol.shift_label,
               >
                 <option value="all">All Patrols</option>
                 <option value="recurring">Routine Patrols</option>
-                <option value="manual">Manual Patrols</option>
+                <option value="manual">Extra Patrols</option>
                 <option value="random">Random Patrols</option>
               </select>
             </div>
@@ -2286,15 +2304,12 @@ cursor: "pointer",
                     >
                       <div>
                         Completed:{" "}
-                        {entry.patrol_time
-                          ? new Date(entry.patrol_time).toLocaleString(
-                              "el-GR",
-                              {
-                                timeZone: "Europe/Athens",
-                              }
-                            )
-                          : "-"}
+                        {patrolDateTime(entry.completed_at_utc || entry.patrol_time, entry.timezone)}
                       </div>
+
+                      {entry.scheduled_at_utc && <div style={{ marginTop: "4px" }}>
+                        Scheduled: {patrolDateTime(entry.scheduled_at_utc, entry.timezone)}
+                      </div>}
 
                       <div style={{ marginTop: "4px" }}>
                         Delay:{" "}
@@ -2310,9 +2325,7 @@ cursor: "pointer",
 
                       <div style={{ marginTop: "4px" }}>
                         Type:{" "}
-                        {entry.schedule_type === "manual"
-                          ? "Manual Patrol"
-                          : "Routine Patrol"}
+                        {patrolTypeLabel(entry.schedule_type)}
                       </div>
                     </div>
 
@@ -2331,7 +2344,7 @@ cursor: "pointer",
                           fontWeight: 800,
                         }}
                       >
-                        ● {formatCompletedStatus(entry.display_status)}
+                        ● {patrolStatusLabel(entry.display_status)}
                       </div>
 
                       {entry.corrected && (
@@ -2563,27 +2576,17 @@ cursor: "pointer",
 
           <p>
             <strong>Type:</strong>{" "}
-            {selectedNextPatrol.next_patrol_type === "manual"
-              ? "Extra Patrol"
-              : "Routine Patrol"}
+            {patrolTypeLabel(selectedNextPatrol.next_patrol_type)}
           </p>
 
           <p>
             <strong>Scheduled:</strong>{" "}
-            {selectedNextPatrol.next_patrol
-              ? new Date(selectedNextPatrol.next_patrol).toLocaleString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })
-              : "-"}
+            {patrolDateTime(selectedNextPatrol.next_patrol, selectedNextPatrol.timezone)}
           </p>
 
           <p>
             <strong>Status:</strong>{" "}
-            {selectedNextPatrol.patrol_status === "due_soon"
-              ? "Due Soon"
-              : selectedNextPatrol.patrol_status === "scheduled"
-              ? "Scheduled"
-              : "Not Scheduled"}
+            {patrolStatusLabel(selectedNextPatrol.patrol_status)}
           </p>
         </div>
       </div>
@@ -2637,6 +2640,11 @@ cursor: "pointer",
             </small>}
           </p>}
 
+          {selectedLastPatrol.last_patrol_type && <p>
+            <strong>Type:</strong>{" "}
+            {patrolTypeLabel(selectedLastPatrol.last_patrol_type)}
+          </p>}
+
           <p>
             <strong>Checkpoint:</strong>{" "}
             {selectedLastPatrol.last_patrol_point || "-"}
@@ -2649,11 +2657,7 @@ cursor: "pointer",
 
           <p>
             <strong>Completed:</strong>{" "}
-            {selectedLastPatrol.last_patrol
-              ? new Date(selectedLastPatrol.last_patrol).toLocaleString("el-GR", {
-                  timeZone: "Europe/Athens",
-                })
-              : "-"}
+            {patrolDateTime(selectedLastPatrol.last_patrol_utc || selectedLastPatrol.last_patrol, selectedLastPatrol.timezone)}
           </p>
 
           <p>
@@ -2716,26 +2720,24 @@ cursor: "pointer",
 
           <p>
   <strong>Patrol Type:</strong>{" "}
-  {selectedHistoryPatrol.schedule_type === "manual"
-    ? "Extra Patrol"
-    : "Routine Patrol"}
+  {patrolTypeLabel(selectedHistoryPatrol.schedule_type)}
 </p>
 
           <p>
-            <strong>
-              {selectedHistoryPatrol.patrol_time ? "Completed:" : "Scheduled:"}
-            </strong>{" "}
-            {selectedHistoryPatrol.patrol_time || selectedHistoryPatrol.scheduled_at
-              ? new Date(
-                  selectedHistoryPatrol.patrol_time || selectedHistoryPatrol.scheduled_at
-                ).toLocaleString("el-GR", { timeZone: "Europe/Athens" })
-              : "-"}
+            <strong>Scheduled:</strong>{" "}
+            {patrolDateTime(selectedHistoryPatrol.scheduled_at_utc ||
+              selectedHistoryPatrol.scheduled_at_display || selectedHistoryPatrol.scheduled_at, selectedHistoryPatrol.timezone)}
           </p>
+          {selectedHistoryPatrol.patrol_time && <p>
+            <strong>Completed:</strong>{" "}
+            {patrolDateTime(selectedHistoryPatrol.completed_at_utc || selectedHistoryPatrol.patrol_time,
+              selectedHistoryPatrol.timezone)}
+          </p>}
 
 <p>
   <strong>Status:</strong>{" "}
-  {selectedHistoryPatrol.original_operational_outcome ||
-    formatCompletedStatus(selectedHistoryPatrol.display_status)}
+  {patrolStatusLabel(selectedHistoryPatrol.original_operational_outcome?.toLowerCase() ||
+    selectedHistoryPatrol.display_status || selectedHistoryPatrol.status)}
 </p>
 
 {selectedHistoryPatrol.corrected && (
