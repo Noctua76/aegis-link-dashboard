@@ -19,7 +19,8 @@ test('archived sites are excluded from live cards and operational selectors whil
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
- let scanLocationEnabled=true,scanLocation={kind:'address',label:'Synthetic Scan Avenue 12, 123 45 Synthetic District'};
+ const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
+ let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
@@ -161,15 +162,16 @@ test('archived sites are excluded from live cards and operational selectors whil
    assert.doesNotMatch(await page.$eval('.report-modal',element=>element.textContent),/Site Address|Different synthetic site address/);
    assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
    assert.equal(await page.$eval('.last-patrol-gps-link',element=>element.textContent),'View Recorded GPS');
-   assert.deepEqual(await page.$eval('.last-patrol-geocode-credit',element=>[element.textContent,element.href]),
-    ['© OpenStreetMap contributors','https://www.openstreetmap.org/copyright']);
+   assert.match(await page.$eval('.last-patrol-geocode-attributions',element=>element.textContent),/Powered by Geoapify/);
+   assert.deepEqual(await page.$$eval('.last-patrol-geocode-credit',elements=>elements.map(element=>[element.textContent,element.href])),
+    [['Geoapify','https://www.geoapify.com/'],[osmSource.label,osmSource.url]]);
    assert.ok(await page.$eval('.patrol-summary-grid button:focus-visible',element=>getComputedStyle(element).outlineWidth==='2px'));
    if(width===390)await snapCompact('last-patrol-'+width,'.report-modal');
    await page.click('.report-modal-header button');
    if(width===390){
     const fullAddress=scanLocation;
     for (const [location,label] of [
-     [{kind:'area',label:'Synthetic Municipality'},'Synthetic Municipality'],
+     [{kind:'area',label:'Synthetic Municipality',source:{label:'© GeoNames',url:'https://www.geonames.org/'}},'Synthetic Municipality'],
      [{kind:'unavailable',label:null},'Location unavailable'],
     ]){
      scanLocation=location;
@@ -177,6 +179,10 @@ test('archived sites are excluded from live cards and operational selectors whil
      await page.waitForFunction(label=>document.querySelector('.last-patrol-scan-location')?.textContent===label,{},label);
      assert.equal(await page.$eval('.last-patrol-gps-link',element=>new URL(element.href).searchParams.get('q')),'0.0000,23.5');
      assert.equal(Boolean(await page.$('.last-patrol-geocode-credit')),location.kind==='area');
+     if(location.kind==='area'){
+      assert.deepEqual(await page.$$eval('.last-patrol-geocode-credit',elements=>elements.map(element=>element.href)),
+       ['https://www.geoapify.com/','https://www.geonames.org/']);
+     }
      await snapCompact('last-patrol-'+location.kind+'-390','.report-modal');
      await page.click('.report-modal-header button');
     }
