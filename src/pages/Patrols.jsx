@@ -168,9 +168,12 @@ useEffect(() => {
 useEffect(() => {
   const controller = new AbortController();
   let reading = false;
+  let readingSchedule = false;
+  let readingLegacyHistory = false;
   const readSchedule = async () => {
     const selection = randomScheduleSelection.current;
-    if (!selection || randomScheduleRequest.current) return;
+    if (!selection || randomScheduleRequest.current || readingSchedule) return;
+    readingSchedule = true;
     try {
       const response = await fetch(`${API_BASE_URL}/patrols/random-schedules?${selection}`, {
         headers: getAuthHeaders(), signal: controller.signal,
@@ -187,6 +190,28 @@ useEffect(() => {
       }
     } catch {
       // Retain the last successful view during an automatic refresh failure.
+    } finally {
+      readingSchedule = false;
+    }
+  };
+  const loadLegacyPatrolHistory = async () => {
+    if (readingLegacyHistory) return;
+    readingLegacyHistory = true;
+    try {
+      const response = await fetch(`${API_BASE_URL}/patrols/completed-history`, {
+        headers: getAuthHeaders(), signal: controller.signal,
+      });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (!controller.signal.aborted && data.status === "ok") {
+        setPatrolHistory(data.history || []);
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error("Failed loading patrol history:", { code: /^[0-9A-Z]{5}$/.test(error?.code || '') ? error.code : 'INTERNAL' });
+      }
+    } finally {
+      readingLegacyHistory = false;
     }
   };
   const loadPatrolSites = async () => {
@@ -219,16 +244,8 @@ useEffect(() => {
           companyDateInitialized.current = true;
         }
 
-        if (sites.some(site => site.completed_count == null)) {
-          const historyResponse = await fetch(`${API_BASE_URL}/patrols/completed-history`, {
-            headers: getAuthHeaders(), signal: controller.signal,
-          });
-          const historyData = await historyResponse.json();
-          if (!controller.signal.aborted && historyResponse.ok && historyData.status === "ok") {
-            setPatrolHistory(historyData.history || []);
-          }
-        }
-        await readSchedule();
+        if (sites.some(site => site.completed_count == null)) void loadLegacyPatrolHistory();
+        void readSchedule();
       }
     } catch (err) {
       if (!controller.signal.aborted) {
