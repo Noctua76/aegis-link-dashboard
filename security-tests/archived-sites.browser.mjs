@@ -6,10 +6,20 @@ const compactOutput=process.env.AEGIS_PATROL_COMPACT_SCREENSHOTS;
 const publicScanResults=process.env.AEGIS_PUBLIC_SCAN_RESULTS;
 const permissions=['dashboard.view','guards.view','guards.manage','sites.view','sites.manage','incidents.view','incidents.manage','shift_reports.view','audit_logs.view','patrols.view','analytics.view','users.view','roles.view','system_status.tenant','temporary_access.manage','patrols.correct','exports.view'];
 const fixtures=[{id:1,name:'Active Synthetic',status:'active'},{id:2,name:'Inactive Synthetic',status:'inactive'},{id:3,name:'Archived Synthetic',status:'archived'}].map(s=>({...s,site_id:s.id,site_name:s.name,company_id:1,site_code:'SYN-'+s.id,location:'Synthetic location',site_location:'Synthetic location',site_status:s.status,guards_assigned:1,on_duty:s.id===1?1:0,status_class:s.status==='active'?'normal':'inactive',status_label:s.status==='active'?'Covered':'Inactive',active_guard:s.id===1?'Active Synthetic Guard':'No active guard',active_points:1,generated_qrs:1,upcoming_patrols:[]}));
+const sameTime = "2026-12-17T17:00:00.000Z";
+const syntheticOccurrence = { point_id: 1, point_name: "Shared Checkpoint", scheduled_at: sameTime, timezone: "Europe/Athens" };
+const routine = { ...syntheticOccurrence, occurrence_key: "recurring-missed-1-time", schedule_type: "recurring", status: "missed" };
+const extra = { ...syntheticOccurrence, occurrence_key: "manual-missed-2", schedule_type: "manual", status: "overdue" };
+const randomSlot = { ...syntheticOccurrence, occurrence_key: "random-missed-3", schedule_type: "random", status: "due_soon" };
+const earlyRoutine = { ...routine, id: 8, site_id: 1, point_name: "Early Routine", display_status: "completed",
+  patrol_time: "2026-12-17T16:56:00.000Z", scheduled_at_utc: sameTime };
 Object.assign(fixtures[0], {
   last_patrol_id:10, last_patrol:'2026-12-17T17:00:00Z', last_patrol_point:'Synthetic completed checkpoint',
   last_patrol_guard:'Synthetic Guard', last_patrol_accuracy:12, last_patrol_latitude:'0.0000', last_patrol_longitude:'23.5',
-  full_address:'Different synthetic site address', next_patrol:'2026-12-17T19:00:00Z', patrol_status:'scheduled',
+  full_address:'Different synthetic site address', next_patrol:sameTime, patrol_status:'scheduled',
+  next_patrol_type:"random", next_patrol_point:"Shared Checkpoint", next_patrol_occurrence_key:randomSlot.occurrence_key,
+  timezone:"Europe/Athens", local_date:"2026-12-17", upcoming_patrols:[routine,extra,randomSlot],
+  completed_count:1, completed_patrols:[earlyRoutine],
 });
 Object.assign(fixtures[1], {
   last_patrol_id:11, last_patrol:'2026-12-17T15:00:00Z', last_patrol_point:'Synthetic checkpoint with invalid coordinates',
@@ -20,22 +30,29 @@ test('archived sites are excluded from live cards and operational selectors whil
  const entry="import React from 'react';import{createRoot}from'react-dom/client';import App from '/src/App.jsx';import '/src/index.css';createRoot(document.getElementById('root')).render(<App/>);";
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
+ let dailyStatus = "due_soon";
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
+ await page.emulateTimezone("America/New_York");
  await page.setContent('<h1>Synthetic Random Patrol PDF</h1>');
  const syntheticPdf=Buffer.from(await page.pdf());
  await page.evaluateOnNewDocument(permissions=>{window.syntheticTimers=[];let seq=0;window.setInterval=(fn,ms)=>{const id=++seq;window.syntheticTimers.push({fn,ms,id});return id;};window.clearInterval=id=>window.syntheticTimers=window.syntheticTimers.filter(x=>x.id!==id);localStorage.setItem('aegis-active-menu','Dashboard');localStorage.setItem('aegis-current-user',JSON.stringify({session_token:'SYNTHETIC-ARCHIVE',user:{id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:1,permissions}}));},permissions);
  page.on('pageerror',e=>errors.push(e.message));await page.setRequestInterception(true);page.on('request',async request=>{
  if(request.url().startsWith(origin)||/^(data:|blob:|about:)/.test(request.url()))return request.continue();const u=new URL(request.url());if(u.hostname!=='synthetic-api.invalid'){external.push(u.origin);return request.abort();}
  const headers={'Access-Control-Allow-Origin':origin,'Access-Control-Allow-Methods':'GET,POST,OPTIONS','Access-Control-Allow-Headers':'Authorization,Content-Type'};if(request.method()==='OPTIONS')return request.respond({status:204,headers});
- calls.push(u.pathname);assert.ok(request.method()==='GET'||(request.method()==='POST'&&u.pathname==='/admin/heartbeat'),'No operational mutations or dispatch');
- const sites=tenant===1?fixtures.map(s=>s.id===3&&restored?{...s,status:'inactive',site_status:'inactive'}:s):[{...fixtures[0],id:4,site_id:4,name:'Foreign Tenant Site',site_name:'Foreign Tenant Site',company_id:2}];
+ calls.push(u.pathname);assert.ok(request.method()==='GET'||(request.method()==='POST'&&['/admin/heartbeat','/admin/tenant-context/enter'].includes(u.pathname)),'No operational mutations or dispatch');
+ const sites=tenant===1?fixtures.map(s=>s.id===3&&restored?{...s,status:'inactive',site_status:'inactive'}:s):[{...fixtures[0],id:4,site_id:4,name:'Foreign Tenant Site',site_name:'Foreign Tenant Site',company_id:2,timezone:"Europe/London",local_date:"2026-12-16",upcoming_patrols:[],completed_count:0,completed_patrols:[]}];
  const visible=sites.filter(s=>s.status!=='archived'),guards=sites.map(s=>({site_id:s.id,site_name:s.name,site_status:s.status,guard_id:s.id===1||s.status==='archived'?s.id:null,full_name:s.id===1?'Active Synthetic Guard':s.status==='archived'?'Archived Synthetic Guard':null,login_time:'2026-12-11T19:00:00',is_currently_online:s.id===1}));
  let data={status:'ok',sites:[],guards:[],users:[],roles:[],history:[],logs:[],events:[],reports:[],permissions:[],temporary_access:[],recipients:[],incidents:[],sessions:[],data:[],pagination:{total:0,total_pages:1},summary:{}};
- if(u.pathname==='/auth/context')data={auth:{id:1,user_id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:tenant,effective_company_id:tenant,effective_company_name:'Synthetic Tenant '+tenant,tenant_context_active:false,tenant_context_can_mutate:true,permissions}};
+ if(u.pathname==='/auth/context')data={auth:{id:1,user_id:1,username:'synthetic.owner',role:'system_owner',is_system_owner:true,company_id:tenant,actor_company_id:1,effective_company_id:tenant,effective_company_name:'Synthetic Tenant '+tenant,tenant_context_active:tenant===2,tenant_context_company_id:tenant===2?2:null,tenant_context_can_mutate:true,permissions}};
+ else if(u.pathname==='/admin/companies')data={status:'ok',companies:[{id:1,name:"Synthetic Athens",status:"active",timezone:"Europe/Athens"},{id:2,name:"Synthetic London",status:"active",timezone:"Europe/London"}]};
+ else if(u.pathname==='/admin/tenant-context/enter'){
+  assert.equal(JSON.parse(request.postData()).company_id,2);
+  tenant=2;
+ }
  else if(u.pathname==='/guards/active')data={status:'ok',guards,operational_exclusions:{site_ids:sites.filter(s=>s.status==='archived').map(s=>s.id),guard_ids:sites.filter(s=>s.status==='archived').map(s=>s.id)},operational:{status:'ready',guards:[],coverage:{status:'no_known_ambiguity',ambiguous_patrols:0}}};
  else if(u.pathname==='/sites')data={status:'ok',sites:u.searchParams.has('include_archived')?sites:visible};
  else if(u.pathname==='/settings/sites')data={status:'ok',sites};
@@ -57,7 +74,11 @@ test('archived sites are excluded from live cards and operational selectors whil
    const hasSchedule=date!=='2026-12-20';
    data={status:'ok', configured_daily_patrols:3, generated_count:3, schedule_type:'full_day',
     days:hasSchedule?[{day_id:1,point_name:'Random Synthetic '+date,configured_count:3,generated_count:3}]:[],
-    occurrences:hasSchedule?[{occurrence_id:1,point_name:'Random Synthetic '+date,scheduled_at:'2026-12-17T17:00:00',status:'scheduled'}]:[]};
+    occurrences:hasSchedule?[{occurrence_id:3,point_name:'Random Synthetic '+date,scheduled_at_utc:sameTime,timezone:"Europe/Athens",schedule_type:"random",status:dailyStatus}]:[]};
+  }
+  if(tenant===1&&u.searchParams.get('site_id')==='1'){
+   if(u.pathname==='/patrols/missed-history')data.history=[{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
+   if(u.pathname==='/patrols/completed-history')data.history=[earlyRoutine];
   }
  }
  else if(u.pathname==='/incidents/site-monitoring')data={status:'ok',cards:sites.map(s=>({siteId:s.id,title:s.name,site:s.name,site_status:s.status,status:s.status==='active'?'active':'inactive',guard:'Synthetic Guard',priority:'High',incidentDbId:s.id,incidentId:'SYN-'+s.id})),open_incident_counts:{active:baseline?2:1,in_progress:1},
@@ -333,9 +354,54 @@ test('archived sites are excluded from live cards and operational selectors whil
   await page.select(random+' select','');
   assert.equal(await page.$(random+' [role="status"]'),null);
   assert.ok(await noPdf());
+
+  // The browser is in New York. Every surface shows the same Athens time,
+  // including two different pending types at the same checkpoint and instant.
+  await page.setViewport({width:1440,height:940});
+  await nav('Patrols');
+  await page.waitForSelector(random+' select');
+  await page.select(random+' select','1');await setDate('2026-12-17');
+  await pressButton(random,'View Schedule');
+  await page.waitForSelector(random+' tbody tr');
+  assert.match(await page.$eval(random+' tbody tr',element=>element.textContent),/Random Patrol.*07:00:00.*Due Soon/s);
+  await viewModal('Next Patrol');
+  assert.match(await page.$eval('.report-modal',element=>element.textContent),/Type:\s*Random Patrol.*Scheduled:\s*17\/12\/2026, 07:00:00/s);
+  await page.click('.report-modal-header button');
+  const sections = name => `[data-patrol-site="1"][data-patrol-section="${name}"]`;
+  for(const [name,type] of [["active","Random Patrol"],["overdue","Extra Patrol"],["missed","Routine Patrol"],["completed","Routine Patrol"]]){
+   const section=sections(name);
+   await page.click(section+' .patrol-section-toggle');
+   assert.equal(await page.$eval(section+' .patrol-section-count',el=>el.textContent),'1');
+   assert.ok((await page.$eval(section,el=>el.textContent)).includes(type));
+  }
+  for(const [name,type] of [["missed","Routine Patrol"],["completed","Routine Patrol"]]){
+   await pressButton(sections(name),name==='missed'?'View History':'View Completed');
+   await page.waitForNetworkIdle({idleTime:100,timeout:10000});
+   const details=await page.$eval('.report-modal',el=>el.textContent);
+   assert.ok(details.includes(type));
+   if(name==="missed")assert.match(details,/07:00:00/);
+   await page.click('.report-modal-header button');
+  }
+  dailyStatus="missed";
+  fixtures[0].upcoming_patrols=[routine,extra,{...randomSlot,status:"missed"}];
+  await page.evaluate(()=>window.syntheticTimers.filter(timer=>timer.ms===5000).forEach(timer=>timer.fn()));
+  await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Missed'),{},random+' tbody tr');
+  assert.equal(await page.$eval(sections("active")+' .patrol-section-count',el=>el.textContent),'0');
+  assert.equal(await page.$eval(sections("missed")+' .patrol-section-count',el=>el.textContent),'2');
+
   await nav('Dashboard');
   restored=true;await page.evaluate(()=>window.syntheticTimers.filter(t=>[5000,10000,15000].includes(t.ms)).forEach(t=>t.fn()));await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card')].some(e=>e.textContent.includes('Archived Synthetic')));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');await snap('restored-inactive-390');
-  tenant=2;await page.reload();await page.waitForNetworkIdle({idleTime:100,timeout:10000});assert.ok(!(await page.$$eval('.guard-duty-card',es=>es.map(e=>e.textContent).join(' '))).includes('Archived Synthetic'));
+  await nav('Companies');
+  await pressButton('.companies-page','Access Tenant');
+  await Promise.all([page.waitForNavigation(),pressButton('.companies-modal','Continue')]);
+  await page.waitForNetworkIdle({idleTime:100,timeout:10000});
+  await nav('Patrols');
+  await page.waitForSelector('.patrol-summary-grid');
+  assert.ok((await page.$eval('main',el=>el.textContent)).includes('Foreign Tenant Site'));
+  assert.ok(!(await page.$eval('main',el=>el.textContent)).includes('Active Synthetic'));
+  assert.equal(await page.$eval(random+' input',input=>input.value),'2026-12-16');
+  await viewModal('Next Patrol');
+  assert.match(await page.$eval('.report-modal',el=>el.textContent),/05:00:00/);
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(output)fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify({baseline,measures,externalRequests:external.length,errors,calls},null,2));
  }finally{await browser?.close();await server.close();fs.rmSync(cacheDir,{recursive:true,force:true});}
