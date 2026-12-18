@@ -2,7 +2,7 @@ import {currentSites} from '../utils/siteLifecycle';
 import PatrolSection from '../components/PatrolSection';
 import PageHeader from '../components/PageHeader';
 import QRCode from "qrcode";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import "./Patrols.css";
 import { API_BASE_URL } from "../config/api";
 import { companyPatrolDate, patrolDateTime, patrolStatusLabel, patrolTypeLabel } from "../utils/patrolPresentation";
@@ -83,6 +83,7 @@ function Patrols({ permissions = [], initialMissedScope = null }) {
   const [selectedOverduePatrol, setSelectedOverduePatrol] = useState(null);
   const [selectedHistoryPatrol, setSelectedHistoryPatrol] = useState(null);
   const [missedHistoryModalOpen, setMissedHistoryModalOpen] = useState(false);
+  const missedHistoryBodyRef = useRef(null);
 const [selectedMissedHistorySite, setSelectedMissedHistorySite] = useState(null);
 const [missedHistory, setMissedHistory] = useState([]);
 const [missedHistoryLoading, setMissedHistoryLoading] = useState(false);
@@ -123,6 +124,26 @@ const recordedGpsUrl = recordedLatitude !== null && recordedLongitude !== null
   ? `https://maps.google.com/?${new URLSearchParams({ q: `${recordedLatitude},${recordedLongitude}` })}`
   : null;
 const currentScanLocation = scanLocation?.scan === selectedLastPatrol ? scanLocation : null;
+
+useLayoutEffect(() => {
+  const modalBody = missedHistoryBodyRef.current;
+  const page = document.scrollingElement;
+  if (!missedHistoryModalOpen || !modalBody || !page) return;
+
+  const previousOverflow = page.style.overflowY;
+  const previousScrollTop = page.scrollTop;
+  const previousFocus = document.activeElement;
+  page.style.overflowY = "hidden";
+  modalBody.focus({ preventScroll: true });
+
+  return () => {
+    page.style.overflowY = previousOverflow;
+    page.scrollTo({ top: previousScrollTop, behavior: "instant" });
+    if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+      previousFocus.focus({ preventScroll: true });
+    }
+  };
+}, [missedHistoryModalOpen, selectedMissedHistorySite]);
 
 useEffect(() => {
   const siteId = selectedLastPatrol?.site_id;
@@ -1825,16 +1846,17 @@ shift_label: patrol.shift_label,
 )}
 
 {missedHistoryModalOpen && selectedMissedHistorySite && (
-  <div className="report-modal-overlay">
-    <div className="report-modal">
+  <div className="report-modal-overlay missed-history-overlay">
+    <div className="report-modal missed-history-modal" role="dialog" aria-modal="true" aria-labelledby="missed-history-title">
       <div className="report-modal-header">
-        <h2>
+        <h2 id="missed-history-title">
           Missed Patrol History | {selectedMissedHistorySite.site_code} |{" "}
           {selectedMissedHistorySite.site_name}
         </h2>
 
         <button
           type="button"
+          aria-label="Close Missed Patrol History"
           onClick={() => {
             setMissedHistoryModalOpen(false);
             setSelectedMissedHistorySite(null);
@@ -1845,7 +1867,7 @@ shift_label: patrol.shift_label,
         </button>
       </div>
 
-      <div style={{ padding: "24px" }}>
+      <div className="missed-history-body" ref={missedHistoryBodyRef} tabIndex={0} role="region" aria-label="Missed Patrol History contents">
         <p style={{ color: "#9ca3af" }}>
           {selectedMissedHistorySite.site_location}
         </p>
@@ -1853,19 +1875,13 @@ shift_label: patrol.shift_label,
         <div className="analytics-table-card">
   <h3 style={{ marginBottom: "18px" }}>History Filters</h3>
 
-  <div
-    style={{
-      display: "grid",
-      gridTemplateColumns: "repeat(4, minmax(160px, 1fr))",
-      gap: "18px",
-      alignItems: "end",
-    }}
-  >
+  <div className="missed-history-filters">
     <div>
-      <label style={{ display: "block", marginBottom: "8px" }}>
+      <label htmlFor="missed-history-from" style={{ display: "block", marginBottom: "8px" }}>
         From Date
       </label>
       <input
+        id="missed-history-from"
         type="date"
         value={missedHistoryFrom}
         onChange={(e) => setMissedHistoryFrom(e.target.value)}
@@ -1874,10 +1890,11 @@ shift_label: patrol.shift_label,
     </div>
 
     <div>
-      <label style={{ display: "block", marginBottom: "8px" }}>
+      <label htmlFor="missed-history-to" style={{ display: "block", marginBottom: "8px" }}>
         To Date
       </label>
       <input
+        id="missed-history-to"
         type="date"
         value={missedHistoryTo}
         onChange={(e) => setMissedHistoryTo(e.target.value)}
@@ -1886,10 +1903,11 @@ shift_label: patrol.shift_label,
     </div>
 
     <div>
-      <label style={{ display: "block", marginBottom: "8px" }}>
+      <label htmlFor="missed-history-point" style={{ display: "block", marginBottom: "8px" }}>
         Patrol Point
       </label>
       <select
+        id="missed-history-point"
         value={missedHistoryPointId}
         onChange={(e) => setMissedHistoryPointId(e.target.value)}
         style={{ width: "100%" }}
@@ -1904,10 +1922,11 @@ shift_label: patrol.shift_label,
     </div>
 
     <div>
-      <label style={{ display: "block", marginBottom: "8px" }}>
+      <label htmlFor="missed-history-type" style={{ display: "block", marginBottom: "8px" }}>
         Patrol Type
       </label>
       <select
+        id="missed-history-type"
         value={missedHistoryType}
         onChange={(e) => setMissedHistoryType(e.target.value)}
         style={{ width: "100%" }}
@@ -1920,14 +1939,7 @@ shift_label: patrol.shift_label,
     </div>
   </div>
 
-  <div
-    style={{
-      display: "flex",
-      justifyContent: "center",
-      gap: "12px",
-      marginTop: "22px",
-    }}
-  >
+  <div className="missed-history-actions">
     <button
       type="button"
       onClick={() =>
@@ -1980,25 +1992,13 @@ shift_label: patrol.shift_label,
               Loading missed patrol history...
             </p>
           ) : missedHistory.length ? (
-            <div
-              style={{
-                display: "grid",
-                gap: "10px",
-                marginTop: "14px",
-                maxHeight: "360px",
-                overflowY: "auto",
-                paddingRight: "6px",
-              }}
-            >
+            <div className="missed-history-results">
               {missedHistory.map((entry) => (
                 <div
                   key={entry.id}
+                  className="missed-history-result"
                   onClick={() => entry.corrected && setSelectedHistoryPatrol(entry)}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "1.2fr 1fr 1fr",
-                    gap: "12px",
-                    alignItems: "center",
                     padding: "12px",
                     borderRadius: "14px",
                     background: "rgba(255,255,255,0.04)",

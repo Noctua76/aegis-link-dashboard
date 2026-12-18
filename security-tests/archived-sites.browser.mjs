@@ -3,6 +3,7 @@ import test from 'node:test';import assert from 'node:assert/strict';import fs f
 const require=createRequire(import.meta.url),puppeteer=require(process.env.AEGIS_PUPPETEER_MODULE||'puppeteer');
 const root=process.env.AEGIS_ARCHIVE_SOURCE_ROOT||fileURLToPath(new URL('..',import.meta.url)),output=process.env.AEGIS_ARCHIVE_SCREENSHOTS,baseline=process.env.AEGIS_ARCHIVE_BASELINE==='1';
 const compactOutput=process.env.AEGIS_PATROL_COMPACT_SCREENSHOTS;
+const missedHistoryOutput=process.env.AEGIS_MISSED_HISTORY_SCREENSHOTS;
 const publicScanResults=process.env.AEGIS_PUBLIC_SCAN_RESULTS;
 const permissions=['dashboard.view','guards.view','guards.manage','sites.view','sites.manage','incidents.view','incidents.manage','shift_reports.view','audit_logs.view','patrols.view','analytics.view','users.view','roles.view','system_status.tenant','temporary_access.manage','patrols.correct','exports.view'];
 const fixtures=[{id:1,name:'Active Synthetic',status:'active'},{id:2,name:'Inactive Synthetic',status:'inactive'},{id:3,name:'Archived Synthetic',status:'archived'}].map(s=>({...s,site_id:s.id,site_name:s.name,company_id:1,site_code:'SYN-'+s.id,location:'Synthetic location',site_location:'Synthetic location',site_status:s.status,guards_assigned:1,on_duty:s.id===1?1:0,status_class:s.status==='active'?'normal':'inactive',status_label:s.status==='active'?'Covered':'Inactive',active_guard:s.id===1?'Active Synthetic Guard':'No active guard',active_points:1,generated_qrs:1,upcoming_patrols:[]}));
@@ -31,6 +32,7 @@ test('archived sites are excluded from live cards and operational selectors whil
  const server=await createServer({root,cacheDir,define:{'import.meta.env.VITE_API_BASE_URL':JSON.stringify('http://synthetic-api.invalid')},server:{host:'127.0.0.1',port:0},plugins:[{name:'archive-fixture',resolveId(id){if(id==='/__archive.jsx')return id;},load(id){if(id==='/__archive.jsx')return entry;},configureServer(s){s.middlewares.use('/__archive',async(req,res,next)=>{if(req.url!=='/'&&req.url!=='')return next();res.setHeader('Content-Type','text/html');res.end(await s.transformIndexHtml('/__archive','<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div id="root"></div><script type="module" src="/__archive.jsx"></script>'));});}}]});
  let browser,restored=false,tenant=1,releaseSchedule;
  let dailyStatus = "due_soon";
+ let longMissedHistory = false;
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
@@ -67,7 +69,7 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.equal(request.headers().authorization,'Bearer SYNTHETIC-ARCHIVE');
   data={status:'ok',location:scanLocation};
  }
- else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/completed-history'].includes(u.pathname)){
+ else if(u.pathname.startsWith('/patrols/random-schedules') || ['/patrols/missed-history','/patrols/missed-history/report/pdf','/patrols/completed-history'].includes(u.pathname)){
   patrolReads.push(u);
   const date=u.searchParams.get('date');
   if(u.pathname.endsWith('/report/pdf'))return request.respond({status:200,headers,contentType:'application/pdf',body:syntheticPdf});
@@ -79,7 +81,15 @@ test('archived sites are excluded from live cards and operational selectors whil
     occurrences:hasSchedule?[{occurrence_id:3,point_name:'Random Synthetic '+date,scheduled_at_utc:sameTime,timezone:"Europe/Athens",schedule_type:"random",status:dailyStatus}]:[]};
   }
   if(tenant===1&&u.searchParams.get('site_id')==='1'){
-   if(u.pathname==='/patrols/missed-history')data.history=[{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
+   if(u.pathname==='/patrols/missed-history'){
+    data.history=longMissedHistory
+     ? (u.searchParams.get('type')==='manual' ? [] : Array.from({length:25},(_,index)=>({
+        ...routine,id:index+1,scheduled_at_utc:"2026-12-18T16:45:00.000Z",guard_name:"Synthetic Demo Guard",
+        shift_label:"15:00–23:00",point_name:`Synthetic missed checkpoint ${String(index+1).padStart(2,"0")}`,
+        missed_reason:index===24?"shift_end":null,
+       })))
+     : [{...routine,id:routine.occurrence_key,scheduled_at_utc:sameTime}];
+   }
    if(u.pathname==='/patrols/completed-history')data.history=[earlyRoutine];
   }
  }
@@ -396,6 +406,126 @@ test('archived sites are excluded from live cards and operational selectors whil
   await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Missed'),{},random+' tbody tr');
   assert.equal(await page.$eval(sections("active")+' .patrol-section-count',el=>el.textContent),'0');
   assert.equal(await page.$eval(sections("missed")+' .patrol-section-count',el=>el.textContent),'2');
+
+  longMissedHistory=true;
+  const historyModal='.missed-history-modal';
+  const scrollBody=historyModal+' .missed-history-body';
+  const historyRows=historyModal+' .missed-history-result';
+  const historyClose=historyModal+' [aria-label="Close Missed Patrol History"]';
+  const historyEntry=sections('missed')+' .patrol-section-header button';
+  const captureHistory=async name=>{
+   if(!missedHistoryOutput)return;
+   fs.mkdirSync(missedHistoryOutput,{recursive:true});
+   await page.screenshot({path:path.join(missedHistoryOutput,name+'.png')});
+  };
+  for(const [width,height] of [[1440,940],[390,844],[320,760]]){
+   await page.setViewport({width,height,hasTouch:width!==1440,isMobile:width!==1440});
+   await nav('Patrols');
+   const toggle=await page.waitForSelector(sections('missed')+' .patrol-section-toggle');
+   if(await toggle.evaluate(el=>el.getAttribute('aria-expanded'))==='false')await toggle.click();
+   const open=await page.waitForSelector(historyEntry,{visible:true});
+   await open.evaluate(button=>button.scrollIntoView({block:"center",behavior:"instant"}));
+   const previousY=await page.evaluate(()=>window.scrollY);
+   const previousOverflow=await page.evaluate(()=>document.scrollingElement.style.overflowY);
+   assert.ok(previousY>0,'The Patrols page was already scrolled when opening the modal');
+   await open.click();
+   await page.waitForFunction(selector=>document.querySelectorAll(selector).length===25,{},historyRows);
+   const geometry=await page.$eval(historyModal,dialog=>{
+    const body=dialog.querySelector('.missed-history-body');
+    const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
+    const innerScrollers=[...dialog.querySelectorAll('*')].filter(el=>/^(auto|scroll)$/.test(getComputedStyle(el).overflowY)
+      && el.scrollHeight>el.clientHeight+1);
+    const noHorizontalOverflow=[body,...dialog.querySelectorAll('.analytics-table-card,.missed-history-filters,.missed-history-results')]
+     .every(el=>el.scrollWidth<=el.clientWidth+1);
+    const filtersFit=[...body.querySelectorAll('input,select,button')].every(el=>{
+     const bounds=el.getBoundingClientRect();
+     const container=body.getBoundingClientRect();
+     return bounds.left>=container.left && bounds.right<=container.right;
+    });
+    const bounds=body.getBoundingClientRect();
+    return {headerY:header.y,headerHeight:header.height,top:body.scrollTop,oneScroller:innerScrollers.length===1 && innerScrollers[0]===body,
+      noHorizontalOverflow,filtersFit,wheelX:bounds.left+8,wheelY:bounds.top+65,touchX:bounds.left+bounds.width/2};
+   });
+   assert.equal(geometry.top,0);
+   assert.ok(geometry.oneScroller && geometry.noHorizontalOverflow && geometry.filtersFit,`History layout at ${width}px`);
+   await captureHistory('missed-history-'+width+'-filters');
+   await page.mouse.move(2,2);
+   await page.mouse.wheel({deltaY:-150});
+   assert.equal(await page.evaluate(()=>window.scrollY),previousY);
+   if(width!==1440){
+    const touch=await page.createCDPSession();
+    const point={x:geometry.touchX,y:geometry.wheelY+180};
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+    for(let step=1;step<=5;step++){
+     await touch.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{...point,y:point.y-step*20}]});
+    }
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await touch.detach();
+    await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,{timeout:8000},scrollBody);
+    await page.$eval(scrollBody,body=>body.scrollTo({top:body.scrollHeight,behavior:'instant'}));
+   }else{
+    await page.mouse.move(geometry.wheelX,geometry.wheelY);
+    await page.mouse.wheel({deltaY:10000});
+   }
+   await page.waitForFunction(selector=>{
+    const el=document.querySelector(selector);
+    return el.scrollTop+el.clientHeight>=el.scrollHeight-1;
+   },{timeout:8000},scrollBody);
+   const end=await page.$eval(historyModal,dialog=>{
+    const body=dialog.querySelector('.missed-history-body').getBoundingClientRect();
+    const last=dialog.querySelector('.missed-history-results').lastElementChild;
+    const bounds=last.getBoundingClientRect();
+    const header=dialog.querySelector('.report-modal-header').getBoundingClientRect();
+    const close=dialog.querySelector('[aria-label="Close Missed Patrol History"]').getBoundingClientRect();
+    return {last:last.textContent,fullyVisible:bounds.top>=body.top && bounds.bottom<=body.bottom,
+      headerY:header.y,headerHeight:header.height,closeVisible:close.top>=0 && close.bottom<=innerHeight};
+   });
+   assert.match(end.last,/Synthetic missed checkpoint 25/);
+   assert.ok(end.fullyVisible && end.closeVisible);
+   assert.deepEqual([end.headerY,end.headerHeight],[geometry.headerY,geometry.headerHeight]);
+   await page.mouse.wheel({deltaY:700});
+   assert.equal(await page.evaluate(()=>window.scrollY),previousY);
+   await captureHistory('missed-history-'+width+'-last-record');
+   await page.click(historyClose);
+   await page.waitForSelector(historyModal,{hidden:true});
+   assert.equal(await page.evaluate(()=>window.scrollY),previousY);
+   assert.equal(await page.evaluate(()=>document.scrollingElement.style.overflowY),previousOverflow);
+   if(width===1440){
+    await page.mouse.wheel({deltaY:-150});
+    await page.waitForFunction(y=>window.scrollY<y,{timeout:8000},previousY);
+   }
+
+   await open.click();
+   await page.waitForFunction(selector=>document.querySelectorAll(selector).length===25,{},historyRows);
+   for(const id of ['from','to']){
+    await page.$eval('#missed-history-'+id,element=>{
+     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(element,'2026-12-18');
+     element.dispatchEvent(new Event('input',{bubbles:true}));
+     element.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+   }
+   await page.select('#missed-history-point','1');
+   await page.select('#missed-history-type','manual');
+   await pressButton(historyModal,'View Results');
+   await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes('Select filters and press View Results.'),{},scrollBody);
+   const query=patrolReads.findLast(url=>url.pathname==='/patrols/missed-history').searchParams;
+   assert.deepEqual(['site_id','from','to','point_id','type'].map(key=>query.get(key)),['1','2026-12-18','2026-12-18','1','manual']);
+   assert.equal(await page.$(historyRows),null);
+   if(width===1440){
+    await pressButton(historyModal,'Print Report');
+    const preview=await page.waitForSelector('iframe[title="Missed Patrol History Report Preview"]');
+    assert.match(await preview.evaluate(frame=>frame.src),/^blob:/);
+    const printQuery=patrolReads.findLast(url=>url.pathname==='/patrols/missed-history/report/pdf').searchParams;
+    assert.deepEqual(['site_id','from','to','point_id','type','preview'].map(key=>printQuery.get(key)),['1','2026-12-18','2026-12-18','1','manual','true']);
+    await page.click('.report-modal:has(iframe[title="Missed Patrol History Report Preview"]) .report-modal-header button');
+    await page.waitForSelector('iframe[title="Missed Patrol History Report Preview"]',{hidden:true});
+   }
+   if(width===320)await captureHistory('missed-history-320-empty');
+   await page.click(historyClose);
+   await page.waitForSelector(historyModal,{hidden:true});
+  }
+  longMissedHistory=false;
+  await page.setViewport({width:1440,height:940,hasTouch:false,isMobile:false});
 
   await nav('Dashboard');
   restored=true;await page.evaluate(()=>window.syntheticTimers.filter(t=>[5000,10000,15000].includes(t.ms)).forEach(t=>t.fn()));await page.waitForFunction(()=>[...document.querySelectorAll('.guard-duty-card')].some(e=>e.textContent.includes('Archived Synthetic')));assert.equal(await page.$eval('#guard-ops-tab-duty',e=>e.textContent),'On Duty · 1');await snap('restored-inactive-390');

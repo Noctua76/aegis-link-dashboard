@@ -100,6 +100,78 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   outline-offset: -2px;
 }
 
+.report-modal.missed-history-modal {
+  width: min(1100px, 100%);
+  max-height: calc(100dvh - 48px);
+}
+
+.missed-history-modal .report-modal-header {
+  flex: none;
+  height: auto;
+  min-height: 56px;
+  padding: 10px 18px;
+  box-sizing: border-box;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+.missed-history-modal .report-modal-header button {
+  flex: none;
+}
+
+.missed-history-modal .report-modal-header h2 {
+  color: inherit;
+}
+
+.missed-history-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 24px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+  overflow-wrap: anywhere;
+}
+
+.missed-history-body:focus-visible {
+  outline: 2px solid var(--dashboard-page-focus);
+  outline-offset: -2px;
+}
+
+.missed-history-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+  align-items: end;
+}
+
+.missed-history-filters :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.missed-history-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 22px;
+}
+
+.missed-history-results {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.missed-history-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: center;
+}
+
 .qr-site-point-list {
   display: grid;
   gap: 12px;
@@ -292,6 +364,22 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
 
 @media (max-width: 768px) {
 
+  .report-modal-overlay.missed-history-overlay { padding: 12px; }
+
+  .report-modal.missed-history-modal {
+    max-height: calc(100dvh - 24px);
+    border-radius: 14px;
+  }
+
+  .missed-history-modal .report-modal-header { padding-inline: 14px; }
+  .missed-history-body { padding: 16px 12px 20px; }
+  .missed-history-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .missed-history-result { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+
+  .report-modal.missed-history-modal .analytics-table-card {
+    overflow: visible !important;
+  }
+
   :is(.qr-site-modal-overlay, .patrol-points-modal-overlay) {
     padding: 12px;
   }
@@ -343,6 +431,10 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
     word-break: break-word;
   }
 
+}
+
+@media (max-width: 480px) {
+  .missed-history-filters { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 
 @media (max-width: 768px) {
