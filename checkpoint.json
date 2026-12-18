@@ -860,11 +860,37 @@
           }
         }
       }
+    },
+    {
+      "id": 25239776961,
+      "deployment_id": 8673502781,
+      "sha": "ff09ad41b0f7d96061cc84f76a2f059a352bdde0",
+      "at": "2026-12-18T20:05:40Z",
+      "environment": "github-pages",
+      "status_actor_id": 217035723,
+      "status_actor_login": "Noctua76",
+      "snapshot": {
+        "version": 1,
+        "parameters": {
+          "dashboard.in_app_alerts": {
+            "value": true,
+            "behavior_revision": "authenticated-polling-v1"
+          },
+          "dashboard.desktop_notifications": {
+            "value": false,
+            "behavior_revision": "not-implemented"
+          },
+          "dashboard.sound_alerts": {
+            "value": false,
+            "behavior_revision": "not-implemented"
+          }
+        }
+      }
     }
   ],
   "reconciliation": {
     "completed_at": "2026-12-18T19:31:59.099Z",
     "deployment_count": 562
   },
-  "digest": "b81c83d42075c3e69c1a6771db22ca4ccbf7915d2f531cb9f1d75eb3e00e6352"
+  "digest": "8add535c0a734c4ee9f55d5d1bd38db214ad3f1d44ae8d1431d90d0173313540"
 }
