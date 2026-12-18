@@ -105,7 +105,7 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   max-height: calc(100dvh - 48px);
 }
 
-.missed-history-modal .report-modal-header {
+:is(.missed-history-modal, .missed-report-preview) .report-modal-header {
   flex: none;
   height: auto;
   min-height: 56px;
@@ -115,12 +115,39 @@ button.patrol-summary-card:focus-visible { outline: 2px solid var(--dashboard-pa
   overflow-wrap: anywhere;
 }
 
-.missed-history-modal .report-modal-header button {
+:is(.missed-history-modal, .missed-report-preview) .report-modal-header button {
   flex: none;
 }
 
-.missed-history-modal .report-modal-header h2 {
+:is(.missed-history-modal, .missed-report-preview) .report-modal-header h2 {
   color: inherit;
+}
+
+.report-modal.missed-report-preview {
+  box-sizing: border-box;
+  height: 90vh;
+  max-width: calc(100vw - 24px);
+  padding: 0;
+  background: var(--dashboard-page-card);
+  color: var(--dashboard-page-text);
+}
+
+.missed-report-preview::backdrop {
+  background: rgba(0, 0, 0, 0.78);
+}
+
+.missed-report-preview-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: 16px;
+}
+
+.missed-report-preview-body iframe {
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
 }
 
 .missed-history-body {
