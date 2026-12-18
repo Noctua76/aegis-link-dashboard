@@ -34,7 +34,8 @@ test('archived sites are excluded from live cards and operational selectors whil
  const osmSource={label:'© OpenStreetMap contributors',url:'https://www.openstreetmap.org/copyright'};
  let scanLocationEnabled=true,scanLocation={kind:'address',label:'12 Synthetic Scan Avenue, 123 45 Synthetic District',source:osmSource};
  const errors=[],external=[],calls=[],measures=[],patrolReads=[],scanLocationReads=[];
- let londonShiftFixture;
+ let londonShiftFixture, eventLogFixture;
+ const shiftDayReads=[];
  try{await server.listen();const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await puppeteer.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||await puppeteer.executablePath(),args:['--no-sandbox','--disable-dev-shm-usage']});const page=await browser.newPage();
  await page.emulateTimezone("America/New_York");
@@ -86,6 +87,12 @@ test('archived sites are excluded from live cards and operational selectors whil
   workspace:fixturePage(u,visible.filter(site=>site.status==='active').map(site=>makeIncident(site.id,'active',site)),sites)};
  else if(u.pathname==='/incidents/history')data={status:'ok',history:fixturePage(u,
   tenant===1?[makeIncident(99,'resolved',sites.find(site=>site.id===3))]:[],sites)};
+ else if(u.pathname==='/guards/shifts/history' && eventLogFixture){
+  const day=u.searchParams.get("date");
+  shiftDayReads.push(day);
+  data={status:"ok",timezone:"Europe/London",
+    shifts:tenant===2 && (!day || day===eventLogFixture.shift_date) ? [eventLogFixture] : []};
+ }
  else if(u.pathname==='/dashboard/metrics')data={activeIncidents:2,alertsToday:2,responseTime:'10s',guardsOnDuty:1};
  else if(u.pathname==='/dashboard/incident-timeline')data={status:'normal'};
  else if(u.pathname==='/analytics/sites')data={status:'ok',sites:sites.filter(s=>s.status==='active'),days:7};
@@ -425,6 +432,63 @@ test('archived sites are excluded from live cards and operational selectors whil
   assert.match(londonDetails,/Due Soon/);
   assert.match(londonDetails,/02:30:00/);
   assert.match(londonDetails,/Synthetic day 366 checkpoint/);
+
+  await page.click('.report-modal-header button');
+  const londonDay="2027-01-15";
+  const londonStart=londonDay+"T15:00:00Z";
+  const londonEnd=londonDay+"T23:00:00Z";
+  const londonLogin=londonDay+"T14:50:00Z";
+  const liveSession={guard_session_id:91,guard_name:"Synthetic London Guard",
+    login_at:londonLogin,login_time:"2027-01-15T16:50:00",session_status:"active",coverage_minutes:10};
+  eventLogFixture={id:91,company_id:2,site_id:4,site_name:"Foreign Tenant Site",full_name:"Synthetic London Guard",
+    timezone:"Europe/London",shift_date:londonDay,shift_start_at:londonStart,shift_end_at:londonEnd,
+    shift_start:"2027-01-15T17:00:00",shift_end:"2027-01-16T01:00:00",shift_minutes:480,
+    display_status:"on_duty",online:true,coverage_minutes:10,coverage_percent:2.08,login_delay_minutes:0,
+    sessions:[liveSession]};
+  await nav('Event Logs');
+  const eventRow='.event-logs-table .event-log-row';
+  const refreshEvents=()=>page.evaluate(()=>window.syntheticTimers.filter(timer=>timer.ms===10000).forEach(timer=>timer.fn()));
+  for(const zone of ["Europe/London","Europe/Athens","America/New_York"]){
+   await page.emulateTimezone(zone);
+   await refreshEvents();
+   await page.waitForFunction(selector=>document.querySelector(selector)?.textContent.includes("On Duty"),{},eventRow);
+   const fields=await page.$$eval(eventRow+' > span',cells=>cells.map(cell=>cell.textContent.trim()));
+   assert.deepEqual(fields.slice(2,5),[londonDay,"15:00 – 23:00","14:50"]);
+   await page.click(eventRow);
+   assert.match(await page.$eval('.coverage-value',el=>el.textContent),/10 \/ 480 min/);
+   await page.click('.event-log-modal .modal-header button');
+  }
+  for(const status of ["active","expired"]){
+   eventLogFixture={...eventLogFixture,display_status:"completed",coverage_minutes:480,coverage_percent:100,
+    online:status==="active",sessions:[{...liveSession,coverage_minutes:480,session_status:status}]};
+   await refreshEvents();
+   await page.waitForFunction((selector,active)=>document.querySelector(selector)?.textContent.includes("Completed") &&
+    document.querySelector(".event-summary-card strong")?.textContent===active,{},eventRow,status==="active"?"1":"0");
+   await page.click(eventRow);
+   assert.match(await page.$eval(".event-log-modal",el=>el.textContent),status==="active"?/Still active/:/Access expired/);
+   assert.match(await page.$eval(".coverage-value",el=>el.textContent),/480 \/ 480 min/);
+   await page.click('.event-log-modal .modal-header button');
+  }
+  for(const [date,start,end,minutes] of [
+   ["2027-03-27","2027-03-27T23:00:00Z","2027-03-28T06:00:00Z",420],
+   ["2027-10-30","2027-10-30T22:00:00Z","2027-10-31T07:00:00Z",540],
+  ]){
+   eventLogFixture={...eventLogFixture,shift_date:date,shift_start_at:start,shift_end_at:end,shift_minutes:minutes,
+    coverage_minutes:minutes,coverage_percent:100,sessions:[]};
+   await page.$eval('.event-logs-day-filter input',(input,value)=>{
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value").set.call(input,value);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+    input.dispatchEvent(new Event('change',{bubbles:true}));
+   },date);
+   await page.waitForFunction((selector,value)=>document.querySelector(selector)?.textContent.includes(value),{},eventRow,date);
+   assert.ok(shiftDayReads.includes(date));
+   assert.match(await page.$eval(eventRow,row=>row.textContent),/23:00 – 07:00/);
+   await page.click(eventRow);
+   assert.match(await page.$eval(".coverage-value",el=>el.textContent),new RegExp(`${minutes} / ${minutes} min`));
+   assert.equal(await page.$eval(".coverage-percent",el=>el.textContent.trim()),"100%");
+   await page.click('.event-log-modal .modal-header button');
+  }
+
 
  }
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);if(output)fs.writeFileSync(path.join(output,'measurements.json'),JSON.stringify({baseline,measures,externalRequests:external.length,errors,calls},null,2));

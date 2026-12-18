@@ -302,3 +302,21 @@
   border-top: 1px solid rgba(255,255,255,0.08);
   margin: 2px 0;
 }
+
+.event-logs-day-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.event-logs-day-filter input,
+.event-logs-day-filter button {
+  color: inherit;
+  background: #111827;
+  border: 1px solid #334155;
+  border-radius: 6px;
+  padding: 6px 8px;
+}
