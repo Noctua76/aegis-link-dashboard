@@ -253,10 +253,14 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
           assert.ok(selected.imagePath !== sparse.imagePath || selected.paintTop !== sparse.paintTop,
             'The incident details recompute the available space');
           await capture(config, width, 'selected');
-          if (touch) await clickText('.li-detail', 'Back to queue', true);
+          if (touch) {
+            await clickText('.li-detail', 'Back to queue', true);
+            await page.waitForFunction(() => document.activeElement?.matches('.li-row[aria-current="true"]'));
+          }
           await page.waitForSelector('.li-row', { visible: true });
           const search = await page.waitForSelector('.li-filters input[type=search]');
           await search.type('SYN-2');
+          assert.equal(await search.evaluate(input => input.value), 'SYN-2');
           await waitForRows(config.rows, 1);
           assert.ok(calls.some(call => call.endpoint === '/incidents/site-monitoring' && call.search.includes('search=SYN-2')));
           await clickText('.li-filters', 'Clear filters', touch);
