@@ -154,7 +154,9 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
         const { width, height } = tile.getBoundingClientRect();
         return { width, height, naturalWidth: tile.naturalWidth, naturalHeight: tile.naturalHeight };
       });
-      const layers = getComputedStyle(image.parentElement);
+      const singleComposition = image.classList.contains('dashboard-page-artwork-composition');
+      const layers = getComputedStyle(singleComposition ? image : image.parentElement);
+      const imageStyle = getComputedStyle(image);
       const view = slot.previousElementSibling;
       const footer = slot.nextElementSibling;
       const rect = layer.getBoundingClientRect();
@@ -167,7 +169,7 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       const bottom = footer.getBoundingClientRect().top;
       const contentEnd = view.getBoundingClientRect().bottom - parseFloat(getComputedStyle(view).paddingBottom);
       const lining = [bounds.left + 1, bounds.right - 1].every(x => [contentEnd + 1, bottom - 1].every(y => covers(x, y)));
-      const cards = [...view.querySelectorAll('.li-queue, .li-detail, .sites-grid > .site-card, .system-status-card')];
+      const cards = [...view.querySelectorAll('.li-queue, .li-detail, .sites-grid > .site-card, .system-status-card, .companies-table-wrap')];
       const protectedCards = cards.filter(el => el.getClientRects().length).every(el => {
         const r = el.getBoundingClientRect();
         return [r.left + 2, r.right - 2].every(x => [r.top + 2, r.bottom - 2].every(y => !covers(x, y)));
@@ -188,9 +190,11 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       slot.style.removeProperty('display');
       return { bottomSpace: bottom - contentEnd, lining, protectedCards, focusables, widths, originalWidths,
         scrollHeight, originalHeight, headerRect, originalHeader,
-        columns: layers.gridTemplateColumns.split(' ').length, rows: layers.gridTemplateRows.split(' ').length,
         sourceScale: Math.max(...tiles.map(tile => window.devicePixelRatio *
           Math.max(tile.width / tile.naturalWidth, tile.height / tile.naturalHeight))),
+        singleComposition, imageCount: tiles.length, objectFit: imageStyle.objectFit,
+        scale: imageStyle.scale, transform: imageStyle.transform,
+        coversImageBox: Math.abs(tiles[0].width - rect.width) < 1 && Math.abs(tiles[0].height - rect.height) < 1,
         source: image.src, masked: layers.maskImage.includes('linear-gradient'),
         pointer: getComputedStyle(image).pointerEvents, aria: slot.getAttribute('aria-hidden'), imagePath, paintTop };
     });
@@ -201,8 +205,18 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       assert.equal(layout.aria, 'true');
       assert.equal(layout.pointer, 'none');
       assert.equal(layout.focusables, 0);
-      assert.ok(layout.sourceScale <= 1.002, config.menu + ' upscaled the artwork: ' + layout.sourceScale);
-      assert.ok(layout.masked && layout.source.includes('aegis-settings-' + config.theme + '.webp'));
+      assert.ok(layout.masked);
+      if (config.theme === 'owner') {
+        assert.match(layout.source, /Aegis-Link-Companies-Artwork\.svg$/);
+        assert.ok(layout.singleComposition && layout.coversImageBox);
+        assert.equal(layout.imageCount, 1);
+        assert.equal(layout.objectFit, 'cover');
+        assert.equal(layout.scale, 'none');
+        assert.equal(layout.transform, 'none');
+      } else {
+        assert.ok(layout.sourceScale <= 1.002, config.menu + ' upscaled the artwork: ' + layout.sourceScale);
+        assert.ok(layout.source.includes('aegis-settings-' + config.theme + '.webp'));
+      }
       assert.ok(layout.lining && layout.protectedCards, JSON.stringify({ ...config, layout }));
       assert.deepEqual(layout.widths, layout.originalWidths, config.menu + ' horizontal overflow');
       assert.equal(layout.scrollHeight, layout.originalHeight, config.menu + ' document height');
@@ -213,11 +227,56 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       if (!output) return;
       fs.mkdirSync(output, { recursive: true });
       const desktop = width >= 1440;
-      // On phones, capture the actual viewport at the footer so the painted gap is in view.
+      // Paint the footer in the viewport before capturing the full Companies page on phones.
       await page.evaluate(desktop => scrollTo(0, desktop ? 0 : document.scrollingElement.scrollHeight), desktop);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await page.screenshot({ fullPage: desktop,
+      await page.screenshot({ fullPage: desktop || config.theme === 'owner',
         path: path.join(output, `${config.theme}-${width}-${density}.png`) });
+    };
+    const verifyCompanyControls = async touch => {
+      const table = await page.waitForSelector('.companies-table-wrap');
+      const headers = await table.$$eval('th', cells => cells.map(cell => cell.textContent));
+      assert.deepEqual(headers, ['Company', 'Status', 'Timezone', 'Sites', 'Guards', 'Dashboard users', 'Created', 'Access']);
+      if (touch) {
+        const firstCell = await table.$('tbody tr:first-child td:first-child');
+        await firstCell.scrollIntoView();
+        const point = await table.evaluate(el => {
+          el.scrollLeft = 0;
+          const rect = el.getBoundingClientRect();
+          return { x: Math.floor(rect.left + rect.width * .76), y: Math.floor(rect.top + 58), width: rect.width,
+            range: el.scrollWidth - el.clientWidth };
+        });
+        assert.ok(point.range > 0);
+        const gesture = await page.touchscreen.touchStart(point.x, point.y);
+        for (const fraction of [.14, .28, .42, .56]) {
+          await gesture.move(Math.round(point.x - point.width * fraction), point.y);
+        }
+        await gesture.end();
+        await page.waitForFunction(() => document.querySelector('.companies-table-wrap').scrollLeft > 0);
+      }
+
+      const status = await table.$('tbody tr:first-child select');
+      await status.focus();
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Status for Synthetic Company 2');
+      await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Access Tenant');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.company-access-modal');
+      await clickText('.company-access-modal', 'Cancel', touch);
+      await page.waitForSelector('.company-access-modal', { hidden: true });
+
+      if (touch) {
+        await clickText('.companies-page', '+ New Company', true);
+      } else {
+        const create = await page.waitForSelector('.companies-page .companies-primary');
+        await create.press('Enter');
+      }
+      await page.waitForSelector('.companies-modal .companies-form-grid');
+      const close = await page.waitForSelector('.companies-modal [aria-label="Close"]');
+      if (touch) await close.tap();
+      else await close.press('Enter');
+      await page.waitForSelector('.companies-modal', { hidden: true });
     };
     const refresh = async ms => page.evaluate(ms => {
       for (const timer of window.syntheticIntervals.values()) if (timer.ms === ms) timer.call();
@@ -244,16 +303,7 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
         }
         await capture(config, width, 'sparse');
 
-        if (config.theme === 'owner') {
-          await clickText('.companies-page', '+ New Company', touch);
-          await page.waitForSelector('.companies-modal .companies-form-grid');
-          await page.click('.companies-modal [aria-label="Close"]');
-          await page.waitForSelector('.companies-modal', { hidden: true });
-          if (touch) {
-            const range = await page.$eval('.companies-table-wrap', el => el.scrollWidth - el.clientWidth);
-            assert.ok(range > 0, 'Existing mobile table scrolling remains available');
-          }
-        }
+        if (config.theme === 'owner') await verifyCompanyControls(touch);
         if (config.theme === 'alerts') {
           const incident = await page.waitForSelector('.li-row');
           if (touch) await incident.tap(); else await incident.press('Enter');
@@ -335,17 +385,26 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
     assert.equal(calls.length, requestCount);
 
     const companies = pages[0];
-    await nav(companies.menu);
-    await waitForRows(companies.rows, companies.sparse);
-    for (const [width, deviceScaleFactor] of [[1920, 1.25], [2560, 2]]) {
-      await page.setViewport({ width, height: 1080, deviceScaleFactor, isMobile: true, hasTouch: true });
-      const layout = await validate(companies);
-      assert.ok(layout.rows > 1, 'A tall/open Companies page repeats the artwork vertically');
-      if (deviceScaleFactor === 2) {
-        assert.ok(layout.columns > 1, 'A wide/high-density Companies page repeats the artwork horizontally');
-      }
-      console.log(`Companies at ${width} px × ${deviceScaleFactor}: ${layout.columns} × ${layout.rows} tiles, source scale ${layout.sourceScale.toFixed(3)}`);
-      await capture(companies, width, 'sparse');
+    for (const [width, deviceScaleFactor] of [[1920, 1], [2560, 1], [2560, 2]]) {
+      await page.setViewport({ width, height: 1080, deviceScaleFactor });
+      await page.waitForSelector('main .dashboard-footer');
+      dense = false;
+      await nav('Dashboard');
+      await nav(companies.menu);
+      await waitForRows(companies.rows, companies.sparse);
+      const sparse = await validate(companies);
+      await verifyCompanyControls(false);
+      const suffix = deviceScaleFactor === 2 ? '-dpr2' : '';
+      await capture(companies, width, 'sparse' + suffix);
+
+      dense = true;
+      await nav('Dashboard');
+      await nav(companies.menu);
+      await waitForRows(companies.rows, companies.dense);
+      const filled = await validate(companies);
+      assert.ok(filled.bottomSpace < sparse.bottomSpace, 'The same composition is clipped to the smaller gap');
+      await capture(companies, width, 'dense' + suffix);
+      console.log(`Companies at ${width} px × ${deviceScaleFactor}: one SVG, ${Math.round(sparse.bottomSpace)}/${Math.round(filled.bottomSpace)} px free below the table`);
     }
 
     assert.deepEqual(unexpected, []);

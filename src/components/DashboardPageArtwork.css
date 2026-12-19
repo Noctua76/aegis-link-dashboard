@@ -23,16 +23,18 @@
     overflow: hidden;
   }
 
-  .dashboard-page-artwork-tiles {
+  :is(.dashboard-page-artwork-tiles, .dashboard-page-artwork-composition) {
     position: absolute;
     inset: 0;
-    display: grid;
     opacity: .87;
     mix-blend-mode: lighten;
     mask-image: linear-gradient(to right, transparent, #000 4%, #000 96%, transparent),
       linear-gradient(to bottom, transparent, #000 8%, #000 92%, transparent);
     mask-composite: intersect;
   }
+
+  .dashboard-page-artwork-tiles { display: grid; }
+  .dashboard-page-artwork-composition { opacity: .94; }
 
   .dashboard-page-artwork img {
     display: block;
@@ -42,7 +44,6 @@
   }
 
   .dashboard-page-artwork-layer[data-theme="sites"] .dashboard-page-artwork-tiles { opacity: .96; }
-  .dashboard-page-artwork-layer[data-theme="owner"] .dashboard-page-artwork-tiles { opacity: .94; }
 
   .dashboard-page-artwork-layer[data-theme="sites"] img {
     object-position: center 42%;
@@ -52,9 +53,6 @@
   .dashboard-page-artwork-layer[data-theme="users"] img {
     object-position: center 63%;
     filter: contrast(1.04) brightness(1.25);
-  }
-  .dashboard-page-artwork-layer[data-theme="owner"] img {
-    filter: contrast(1.04) brightness(1.5);
   }
   .dashboard-page-artwork-layer[data-theme="alerts"] img { filter: brightness(1.13); }
   .dashboard-page-artwork-layer[data-theme="system"] img { object-position: 27% center; }

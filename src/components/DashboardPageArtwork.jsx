@@ -4,11 +4,11 @@ import sites from '../assets/settings/aegis-settings-sites.webp';
 import guards from '../assets/settings/aegis-settings-guards.webp';
 import users from '../assets/settings/aegis-settings-users.webp';
 import system from '../assets/settings/aegis-settings-system.webp';
-import owner from '../assets/settings/aegis-settings-owner.webp';
+import companies from '../assets/dashboard/Aegis-Link-Companies-Artwork.svg';
 import './DashboardPageArtwork.css';
 
 const pages = {
-  Companies: { theme: 'owner', image: owner },
+  Companies: { theme: 'owner', image: companies, vector: true },
   'Live Incidents': { theme: 'alerts', image: alerts, grid: '.li-layout' },
   'Event Logs': { theme: 'guards', image: guards },
   'Admin Audit Logs': { theme: 'users', image: users },
@@ -81,7 +81,7 @@ export default function DashboardPageArtwork({ menu }) {
     const slot = slotRef.current;
     const layer = layerRef.current;
     const firstTile = firstTileRef.current;
-    if (!slot || !layer || !firstTile) return;
+    if (!slot || !layer) return;
 
     const page = slot.previousElementSibling;
     const footer = slot.nextElementSibling;
@@ -92,8 +92,9 @@ export default function DashboardPageArtwork({ menu }) {
     const measure = () => {
       const gapFor = artwork.theme === 'alerts' ? shorterColumn : vacantTrack;
       const area = placeArtwork(layer, slot, page, footer, grids.map(gapFor));
+      if (!area || !firstTile) return;
       const { naturalWidth, naturalHeight } = firstTile;
-      if (!area || !naturalWidth || !naturalHeight) return;
+      if (!naturalWidth || !naturalHeight) return;
 
       // Limit the painted size to the source resolution, even on high-density displays.
       const columns = Math.ceil(area.width * window.devicePixelRatio / naturalWidth);
@@ -117,7 +118,7 @@ export default function DashboardPageArtwork({ menu }) {
       }
     };
     const watchDensity = () => window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
-    let density = watchDensity();
+    let density = firstTile ? watchDensity() : null;
     function onDensityChange() {
       density.removeEventListener('change', onDensityChange);
       density = watchDensity();
@@ -125,8 +126,8 @@ export default function DashboardPageArtwork({ menu }) {
       schedule();
     }
 
-    firstTile.addEventListener('load', schedule);
-    density.addEventListener('change', onDensityChange);
+    firstTile?.addEventListener('load', schedule);
+    density?.addEventListener('change', onDensityChange);
     observeLayout();
     measure();
 
@@ -138,8 +139,8 @@ export default function DashboardPageArtwork({ menu }) {
 
     return () => {
       cancelAnimationFrame(frame);
-      firstTile.removeEventListener('load', schedule);
-      density.removeEventListener('change', onDensityChange);
+      firstTile?.removeEventListener('load', schedule);
+      density?.removeEventListener('change', onDensityChange);
       changes?.disconnect();
       resize.disconnect();
     };
@@ -150,19 +151,23 @@ export default function DashboardPageArtwork({ menu }) {
   return (
     <div className="dashboard-page-artwork" aria-hidden="true" ref={slotRef}>
       <div className="dashboard-page-artwork-layer" data-theme={artwork.theme} ref={layerRef} hidden>
-        <div className="dashboard-page-artwork-tiles" style={{
-          gridTemplateColumns: `repeat(${tileGrid.columns}, minmax(0, 1fr))`,
-          gridTemplateRows: `repeat(${tileGrid.rows}, minmax(0, 1fr))`,
-        }}>
-          {Array.from({ length: tileGrid.columns * tileGrid.rows }, (_, index) => {
-            const row = Math.floor(index / tileGrid.columns);
-            const column = index % tileGrid.columns;
-            // Reflect adjoining tiles so the image meets itself at each edge.
-            return <img key={`${artwork.theme}-${row}-${column}`} ref={index === 0 ? firstTileRef : null}
-              src={artwork.image} alt="" decoding="async"
-              style={{ scale: `${column % 2 ? -1 : 1} ${row % 2 ? -1 : 1}` }} />;
-          })}
-        </div>
+        {artwork.vector ? (
+          <img className="dashboard-page-artwork-composition" src={artwork.image} alt="" decoding="async" />
+        ) : (
+          <div className="dashboard-page-artwork-tiles" style={{
+            gridTemplateColumns: `repeat(${tileGrid.columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${tileGrid.rows}, minmax(0, 1fr))`,
+          }}>
+            {Array.from({ length: tileGrid.columns * tileGrid.rows }, (_, index) => {
+              const row = Math.floor(index / tileGrid.columns);
+              const column = index % tileGrid.columns;
+              // Reflect adjoining tiles so the image meets itself at each edge.
+              return <img key={`${artwork.theme}-${row}-${column}`} ref={index === 0 ? firstTileRef : null}
+                src={artwork.image} alt="" decoding="async"
+                style={{ scale: `${column % 2 ? -1 : 1} ${row % 2 ? -1 : 1}` }} />;
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
