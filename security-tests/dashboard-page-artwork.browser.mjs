@@ -203,8 +203,11 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
     const capture = async (config, width, density) => {
       if (!output) return;
       fs.mkdirSync(output, { recursive: true });
-      await page.evaluate(() => scrollTo(0, 0));
-      await page.screenshot({ fullPage: true,
+      const desktop = width === 1440;
+      // On phones, capture the actual viewport at the footer so the painted gap is in view.
+      await page.evaluate(desktop => scrollTo(0, desktop ? 0 : document.scrollingElement.scrollHeight), desktop);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await page.screenshot({ fullPage: desktop,
         path: path.join(output, `${config.theme}-${width}-${density}.png`) });
     };
     const refresh = async ms => page.evaluate(ms => {
