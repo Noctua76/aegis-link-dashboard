@@ -150,6 +150,11 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
     const measure = () => page.$eval(artworkSlot, slot => {
       const layer = slot.firstElementChild;
       const image = layer.querySelector('img');
+      const tiles = Array.from(layer.querySelectorAll('img'), tile => {
+        const { width, height } = tile.getBoundingClientRect();
+        return { width, height, naturalWidth: tile.naturalWidth, naturalHeight: tile.naturalHeight };
+      });
+      const layers = getComputedStyle(image.parentElement);
       const view = slot.previousElementSibling;
       const footer = slot.nextElementSibling;
       const rect = layer.getBoundingClientRect();
@@ -183,7 +188,10 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       slot.style.removeProperty('display');
       return { bottomSpace: bottom - contentEnd, lining, protectedCards, focusables, widths, originalWidths,
         scrollHeight, originalHeight, headerRect, originalHeader,
-        source: image.src, masked: getComputedStyle(image).maskImage.includes('linear-gradient'),
+        columns: layers.gridTemplateColumns.split(' ').length, rows: layers.gridTemplateRows.split(' ').length,
+        sourceScale: Math.max(...tiles.map(tile => window.devicePixelRatio *
+          Math.max(tile.width / tile.naturalWidth, tile.height / tile.naturalHeight))),
+        source: image.src, masked: layers.maskImage.includes('linear-gradient'),
         pointer: getComputedStyle(image).pointerEvents, aria: slot.getAttribute('aria-hidden'), imagePath, paintTop };
     });
     const validate = async config => {
@@ -193,6 +201,7 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
       assert.equal(layout.aria, 'true');
       assert.equal(layout.pointer, 'none');
       assert.equal(layout.focusables, 0);
+      assert.ok(layout.sourceScale <= 1.002, config.menu + ' upscaled the artwork: ' + layout.sourceScale);
       assert.ok(layout.masked && layout.source.includes('aegis-settings-' + config.theme + '.webp'));
       assert.ok(layout.lining && layout.protectedCards, JSON.stringify({ ...config, layout }));
       assert.deepEqual(layout.widths, layout.originalWidths, config.menu + ' horizontal overflow');
@@ -203,7 +212,7 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
     const capture = async (config, width, density) => {
       if (!output) return;
       fs.mkdirSync(output, { recursive: true });
-      const desktop = width === 1440;
+      const desktop = width >= 1440;
       // On phones, capture the actual viewport at the footer so the painted gap is in view.
       await page.evaluate(desktop => scrollTo(0, desktop ? 0 : document.scrollingElement.scrollHeight), desktop);
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -324,6 +333,20 @@ test('Settings artwork fills only the vacant workspace across all six pages', { 
     const desktop = await validate(pages.at(-1));
     assert.notEqual(desktop.imagePath, mobile.imagePath);
     assert.equal(calls.length, requestCount);
+
+    const companies = pages[0];
+    await nav(companies.menu);
+    await waitForRows(companies.rows, companies.sparse);
+    for (const [width, deviceScaleFactor] of [[1920, 1.25], [2560, 2]]) {
+      await page.setViewport({ width, height: 1080, deviceScaleFactor, isMobile: true, hasTouch: true });
+      const layout = await validate(companies);
+      assert.ok(layout.rows > 1, 'A tall/open Companies page repeats the artwork vertically');
+      if (deviceScaleFactor === 2) {
+        assert.ok(layout.columns > 1, 'A wide/high-density Companies page repeats the artwork horizontally');
+      }
+      console.log(`Companies at ${width} px × ${deviceScaleFactor}: ${layout.columns} × ${layout.rows} tiles, source scale ${layout.sourceScale.toFixed(3)}`);
+      await capture(companies, width, 'sparse');
+    }
 
     assert.deepEqual(unexpected, []);
     assert.deepEqual(external, []);
