@@ -1,14 +1,14 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import alerts from '../assets/settings/aegis-settings-alerts.webp';
 import sites from '../assets/settings/aegis-settings-sites.webp';
 import guards from '../assets/settings/aegis-settings-guards.webp';
 import users from '../assets/settings/aegis-settings-users.webp';
 import system from '../assets/settings/aegis-settings-system.webp';
-import owner from '../assets/settings/aegis-settings-owner.webp';
+import companies from '../assets/dashboard/Aegis-Link-Companies-Artwork.svg';
 import './DashboardPageArtwork.css';
 
 const pages = {
-  Companies: { theme: 'owner', image: owner },
+  Companies: { theme: 'owner', image: companies, vector: true },
   'Live Incidents': { theme: 'alerts', image: alerts, grid: '.li-layout' },
   'Event Logs': { theme: 'guards', image: guards },
   'Admin Audit Logs': { theme: 'users', image: users },
@@ -55,7 +55,7 @@ function placeArtwork(layer, slot, page, footer, gaps) {
   }
 
   const top = Math.min(...rectangles.map(rect => rect.top));
-  // One image spans all the open rectangles, including gaps above the footer band.
+  // The same artwork grid spans the footer band and any adjoining gaps.
   const path = rectangles.map(rect => {
     const x1 = rect.left - origin.left;
     const x2 = rect.right - origin.left;
@@ -67,16 +67,20 @@ function placeArtwork(layer, slot, page, footer, gaps) {
   layer.style.height = `${bottom - top}px`;
   layer.style.clipPath = `path("${path}")`;
   layer.hidden = false;
+  return { width: origin.width, height: bottom - top };
 }
 
 export default function DashboardPageArtwork({ menu }) {
   const slotRef = useRef(null);
   const layerRef = useRef(null);
+  const firstTileRef = useRef(null);
+  const [tileGrid, setTileGrid] = useState({ columns: 1, rows: 1 });
   const artwork = Object.hasOwn(pages, menu) ? pages[menu] : null;
 
   useLayoutEffect(() => {
     const slot = slotRef.current;
     const layer = layerRef.current;
+    const firstTile = firstTileRef.current;
     if (!slot || !layer) return;
 
     const page = slot.previousElementSibling;
@@ -87,7 +91,17 @@ export default function DashboardPageArtwork({ menu }) {
     let frame;
     const measure = () => {
       const gapFor = artwork.theme === 'alerts' ? shorterColumn : vacantTrack;
-      placeArtwork(layer, slot, page, footer, grids.map(gapFor));
+      const area = placeArtwork(layer, slot, page, footer, grids.map(gapFor));
+      if (!area || !firstTile) return;
+      const { naturalWidth, naturalHeight } = firstTile;
+      if (!naturalWidth || !naturalHeight) return;
+
+      // Limit the painted size to the source resolution, even on high-density displays.
+      const columns = Math.ceil(area.width * window.devicePixelRatio / naturalWidth);
+      const tileHeight = (area.width / columns) * (naturalHeight / naturalWidth);
+      const rows = Math.ceil(area.height / tileHeight);
+      setTileGrid(current => current.columns === columns && current.rows === rows
+        ? current : { columns, rows });
     };
     const schedule = () => {
       cancelAnimationFrame(frame);
@@ -103,6 +117,17 @@ export default function DashboardPageArtwork({ menu }) {
         for (const card of cards.filter(Boolean)) resize.observe(card);
       }
     };
+    const watchDensity = () => window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+    let density = firstTile ? watchDensity() : null;
+    function onDensityChange() {
+      density.removeEventListener('change', onDensityChange);
+      density = watchDensity();
+      density.addEventListener('change', onDensityChange);
+      schedule();
+    }
+
+    firstTile?.addEventListener('load', schedule);
+    density?.addEventListener('change', onDensityChange);
     observeLayout();
     measure();
 
@@ -114,6 +139,8 @@ export default function DashboardPageArtwork({ menu }) {
 
     return () => {
       cancelAnimationFrame(frame);
+      firstTile?.removeEventListener('load', schedule);
+      density?.removeEventListener('change', onDensityChange);
       changes?.disconnect();
       resize.disconnect();
     };
@@ -124,7 +151,23 @@ export default function DashboardPageArtwork({ menu }) {
   return (
     <div className="dashboard-page-artwork" aria-hidden="true" ref={slotRef}>
       <div className="dashboard-page-artwork-layer" data-theme={artwork.theme} ref={layerRef} hidden>
-        <img src={artwork.image} alt="" decoding="async" />
+        {artwork.vector ? (
+          <img className="dashboard-page-artwork-composition" src={artwork.image} alt="" decoding="async" />
+        ) : (
+          <div className="dashboard-page-artwork-tiles" style={{
+            gridTemplateColumns: `repeat(${tileGrid.columns}, minmax(0, 1fr))`,
+            gridTemplateRows: `repeat(${tileGrid.rows}, minmax(0, 1fr))`,
+          }}>
+            {Array.from({ length: tileGrid.columns * tileGrid.rows }, (_, index) => {
+              const row = Math.floor(index / tileGrid.columns);
+              const column = index % tileGrid.columns;
+              // Reflect adjoining tiles so the image meets itself at each edge.
+              return <img key={`${artwork.theme}-${row}-${column}`} ref={index === 0 ? firstTileRef : null}
+                src={artwork.image} alt="" decoding="async"
+                style={{ scale: `${column % 2 ? -1 : 1} ${row % 2 ? -1 : 1}` }} />;
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
