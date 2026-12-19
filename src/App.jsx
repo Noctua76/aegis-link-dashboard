@@ -1,6 +1,7 @@
 import {currentSites,excludeArchivedOperational} from './utils/siteLifecycle';
 import PageHeader from './components/PageHeader';
 import DashboardFooter from './components/DashboardFooter';
+import DashboardPageArtwork from './components/DashboardPageArtwork';
 import {hasVerifiedWorkspaceContext, workspaceIdentityLabel} from './utils/workspaceIdentity';
 import IncidentAttentionBadge from './components/IncidentAttentionBadge';
 import { createIncidentAttentionTracker, emptyIncidentAttention, incidentAttentionTone, incidentAttentionDescription, normalizeOpenIncidentCounts } from './utils/incidentAttention.js';
@@ -1907,6 +1908,7 @@ canExport={hasPermission("exports.view") && !isReadOnlyAccess && !isTenantReadOn
   </div>
 )}
 
+      {!tenantContextBusy && canRenderMenu(activeMenu) && <DashboardPageArtwork menu={activeMenu} />}
       <DashboardFooter user={verifiedWorkspaceSession.current?.user} ready={authorizationReady && !tenantContextBusy && hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current)} version={APP_VERSION} />
       </main>
     </div>
