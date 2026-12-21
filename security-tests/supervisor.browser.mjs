@@ -31,11 +31,15 @@ const patrolData = sites.map(site => ({site_id: site.id, site_status: site.statu
     scheduled_at: day + 'T17:30:00Z', timezone: 'Europe/Athens', status: 'overdue', assigned_guard: guards[2]}] : []}));
 const open = {id: 20, site_name: sites[0].name, guard_name: guards[0], status: 'active',
   priority: 'High', incident_ref: 'Panic Alert', trigger_time: now};
+const openWorkspace = makeIncident(open.id, 'active', sites[0], {
+  reference: open.incident_ref, guard_name: open.guard_name, priority: open.priority,
+});
+const autoResetAt = Date.parse(now) + 2 * 60_000;
 const closed = makeIncident(21, 'resolved', sites[2], {
   reference: 'Συνθετικό κλειστό συμβάν', resolved_at: now, resolution: {approved_by: 'Επόπτης δοκιμής'},
 });
 
-test('Supervisor uses the real Dashboard authentication and keeps synthetic reads scoped', {timeout: 100000}, async () => {
+test('Supervisor compares the incident lifecycle, warns before stale data and keeps synthetic reads scoped', {timeout: 100000}, async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), 'aegis-supervisor-browser-'));
   const server = await createServer({cacheDir, define: {
     'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-supervisor.invalid'),
@@ -51,7 +55,9 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
     });
     const page = await browser.newPage();
     const calls = [], errors = [], external = [];
-    let mode = 'demo', scenario = 'active', failed = null;
+    let mode = 'demo', scenario = 'active';
+    const failed = new Set();
+    let fixtureClock = Date.parse(now), persistedStatus = 'active', transitionCount = 0;
     let holdDuty, releaseDuty;
     const setSession = expectedOrigin => {
       if (window !== window.top || location.origin !== expectedOrigin) return;
@@ -59,19 +65,21 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
       localStorage.setItem('aegis-current-user', session);
       localStorage.setItem('aegis-active-menu', 'Dashboard');
       const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
-      let refresh;
+      const controlled = new Map();
+      let nextId = 0;
       window.setInterval = (fn, delay, ...args) => {
-        if (delay !== 20000) return set(fn, delay, ...args);
-        refresh = fn;
-        return -200;
+        if (delay !== 20000 && delay !== 5000) return set(fn, delay, ...args);
+        const id = --nextId;
+        controlled.set(id, {delay, run: () => fn(...args)});
+        return id;
       };
-      window.clearInterval = id => id === -200 ? refresh = null : clear(id);
-      window.refreshSupervisor = () => refresh?.();
+      window.clearInterval = id => controlled.delete(id) || clear(id);
+      window.tickSupervisorFixture = delay => {
+        for (const poll of controlled.values()) if (poll.delay === delay) poll.run();
+      };
+      window.refreshSupervisor = () => window.tickSupervisorFixture(20000);
     };
-    await page.evaluateOnNewDocument(setSession, origin);
-    page.on('pageerror', error => errors.push(error.message));
-    await page.setRequestInterception(true);
-    page.on('request', async request => {
+    const respond = async request => {
       if (request.url().startsWith(origin) || /^(data:|about:)/.test(request.url())) return request.continue();
       const url = new URL(request.url());
       if (url.hostname !== 'synthetic-supervisor.invalid') {
@@ -85,7 +93,7 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
       calls.push({endpoint, method: request.method(), query: url.search, auth: request.headers().authorization});
       const companyId = mode === 'other' ? 2 : 1;
       const name = mode === 'other' ? 'Other tenant' : 'Aegis Link Demo Environment';
-      let data = {status: 'ok'}, status = endpoint === failed ? 503 : 200;
+      let data = {status: 'ok'}, status = failed.has(endpoint) ? 503 : 200;
       if (endpoint === '/auth/context') data = {auth: {
         user_id: 1, session_id: 4, username: 'synthetic.supervisor', role: 'supervisor',
         company_id: companyId, effective_company_id: companyId, company_name: name, effective_company_name: name,
@@ -110,21 +118,44 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
           await holdDuty.promise;
           holdDuty = null;
         }
-        data.guards = scenario === 'empty' ? [] : duty;
+        data.guards = scenario === 'empty' ? [] : [...duty, duty[0]];
       }
       if (endpoint === '/guards') data.guards = guards.map((_, i) => ({id: i + 1, active: true, mobile_phone: '+1202555010' + i}));
       if (endpoint === '/patrols/sites') data.sites = scenario === 'active' ? patrolData : patrolData.map(row => ({...row, upcoming_patrols: []}));
-      if (endpoint === '/incidents/live') data = scenario === 'active' ? [open] : [];
+      if (endpoint === '/incidents/live') data = scenario === 'active' ? [{...open, status: persistedStatus}] : [];
       if (endpoint === '/incidents/history') data.history = fixturePage(url, [closed], sites);
-      if (endpoint === '/incidents/site-monitoring') data = {status: 'ok', open_incident_counts: {active: 1, in_progress: 0}, sites: []};
+      if (endpoint === '/incidents/site-monitoring') {
+        // Mirror the production handler's ordering: advance an eligible record before reading the queue.
+        if (scenario === 'active' && persistedStatus === 'active' && fixtureClock >= autoResetAt) {
+          persistedStatus = 'in_progress';
+          transitionCount++;
+        }
+        const rows = scenario === 'active' ? [{...openWorkspace, status: persistedStatus}] : [];
+        data = {status: 'ok', cards: [], open_incident_counts: {
+          active: rows.filter(row => row.status === 'active').length,
+          in_progress: rows.filter(row => row.status === 'in_progress').length,
+        }};
+        if (url.searchParams.has('workspace')) data.workspace = fixturePage(url, rows, sites);
+      }
       if (endpoint === '/dashboard/metrics') data = {activeIncidents: 1, alertsToday: 1, guardsOnDuty: 4};
       try {
         await request.respond({status, headers, contentType: 'application/json', body: JSON.stringify(data)});
       } catch {
         // A scoped request can be aborted while the test changes context.
       }
-    });
-    const selectTab = key => page.click('.supervisor .supervisor-tab[href="#supervisor/' + key + '"]');
+    };
+    const preparePage = async browserPage => {
+      await browserPage.evaluateOnNewDocument(setSession, origin);
+      browserPage.on('pageerror', error => errors.push(error.message));
+      await browserPage.setRequestInterception(true);
+      browserPage.on('request', respond);
+    };
+    await preparePage(page);
+    const selectTab = async key => {
+      const hash = '#supervisor/' + key;
+      await page.locator('.supervisor-tab[href="' + hash + '"]').click();
+      await page.waitForFunction(route => location.hash === route, {}, hash);
+    };
     const waitText = (selector, value) => page.waitForFunction((sel, text) =>
       document.querySelector(sel)?.textContent.includes(text), {}, selector, value);
     const clickText = async (selector, value) => {
@@ -139,6 +170,7 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
     };
     const verifyLayout = async width => {
       await page.setViewport({width, height: 840, isMobile: true, hasTouch: true});
+      await page.waitForSelector('.supervisor-tabs', {visible: true, timeout: 5000});
       const size = await page.$eval('.supervisor', el => ({
         width: el.clientWidth, content: el.querySelector('main').scrollWidth, document: document.documentElement.scrollWidth,
         navigation: el.querySelector('nav').getBoundingClientRect().bottom,
@@ -155,12 +187,12 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
       rows => rows.map(row => row.textContent)), ['Panic Alert', 'Βάρδια χωρίς check-in', 'Εκκρεμής περιπολία']);
     assert.equal(await page.$eval('.supervisor-panic-card time', time => time.textContent), '19:59');
     await verifyLayout(390);
-    await save('Now');
     const reads = calls.filter(call => !['/admin/heartbeat', '/auth/context'].includes(call.endpoint));
     assert.deepEqual(new Set(reads.map(call => call.endpoint)),
       new Set(['/sites', '/guards/active', '/guards', '/guards/shifts/history', '/patrols/sites', '/incidents/live']));
     assert.ok(reads.every(call => call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
-    assert.equal(await page.$eval('.supervisor-coverage', el => el.textContent.includes('Μη διαθέσιμο')), true);
+    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · Μη διαθέσιμο');
+    await waitText('.supervisor-coverage', 'Φύλακες σε υπηρεσία · 4');
     await clickText('.supervisor-item-row', 'Βάρδια χωρίς check-in');
     await waitText('.supervisor h1', sites[1].name);
     await page.goBack();
@@ -207,20 +239,112 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
     })));
     assert.ok(cards.every(card => card.background === 'rgba(0, 0, 0, 0)' && card.height < 180));
 
+    await waitText('.supervisor-site-card:first-of-type', 'Φύλακες σε υπηρεσία · 3');
+    await page.click('.supervisor-site-card:first-of-type .supervisor-site-link');
+    await waitText('.supervisor h1', sites[0].name);
+    assert.deepEqual(await page.$$eval('a[href^="tel:"]', links =>
+      links.map(link => link.getAttribute('href')).sort()), ['tel:+12025550100', 'tel:+12025550101', 'tel:+12025550103']);
+
+    const fullContext = await browser.createBrowserContext();
+    const full = await fullContext.newPage();
+    await preparePage(full);
+    await full.setViewport({width: 1440, height: 900});
+    await full.goto(origin + '/');
+    await full.waitForSelector('.dashboard-overview');
+    await full.click('.sidebar-item[role="button"]');
+    const fullRow = '#incident-row-' + open.id;
+    const fullState = status => full.waitForSelector(fullRow + ' .li-badge[data-status="' + status + '"]');
+    await fullState('active');
+    await full.click(fullRow);
+    await full.waitForSelector('.li-detail[data-status="active"]');
+    assert.match(await full.$eval('.li-detail-head', el => el.textContent), /Panic Alert/);
+
+    const latestTime = () => page.$eval('.supervisor-updated time', el => el.dateTime);
+    const refreshAndWait = async () => {
+      const previous = await latestTime();
+      await page.evaluate(() => { window.refreshSupervisor(); });
+      await page.waitForFunction(at => document.querySelector('.supervisor-updated time')?.dateTime > at, {}, previous);
+    };
+    const checkSupervisorStatus = async (label, width) => {
+      await verifyLayout(width);
+      await selectTab('now');
+      await waitText('.supervisor h1', 'Τώρα');
+      await waitText('.supervisor-panic-card .supervisor-flag', label);
+      await selectTab('incidents');
+      await waitText('.supervisor h1', 'Συμβάντα');
+      await waitText('.supervisor-panic-card .supervisor-flag', label);
+      await page.locator('.supervisor-panic-card').click();
+      await waitText('.supervisor h1', open.incident_ref);
+      await waitText('.supervisor-app-page > .supervisor-flag', label);
+      assert.equal(await page.$('a[href^="tel:"]'), null);
+    };
+    await checkSupervisorStatus('Ενεργό', 390);
+    await page.reload();
+    await waitText('.supervisor-app-page > .supervisor-flag', 'Ενεργό');
+    assert.equal(transitionCount, 0);
+
+    // Reaching the deadline alone does not write anything through Supervisor.
+    fixtureClock = autoResetAt;
+    await refreshAndWait();
+    await waitText('.supervisor-app-page > .supervisor-flag', 'Ενεργό');
+    assert.equal(transitionCount, 0);
+    // Live Incidents performs its existing monitoring read, then Supervisor sees the persisted
+    // transition on its own next successful read.
+    await full.evaluate(() => window.tickSupervisorFixture(5000));
+    await fullState('in_progress');
+    await full.waitForSelector('.li-detail[data-status="in_progress"]');
+    assert.equal(transitionCount, 1);
+    assert.equal(await page.$eval('.supervisor-app-page > .supervisor-flag', el => el.textContent), 'Ενεργό');
+    await refreshAndWait();
+    await waitText('.supervisor-app-page > .supervisor-flag', 'Σε εξέλιξη');
+    await checkSupervisorStatus('Σε εξέλιξη', 320);
+    await page.goto(origin + '/#supervisor/incidents/' + open.id);
+    await page.reload();
+    await waitText('.supervisor-app-page > .supervisor-flag', 'Σε εξέλιξη');
     await verifyLayout(320);
+    assert.equal(transitionCount, 1);
+    await fullContext.close();
+
     for (const key of ['now', 'incidents', 'team', 'sites']) {
       await selectTab(key);
       await verifyLayout(320);
     }
     await selectTab('now');
-    failed = '/incidents/live';
-    await page.evaluate(() => { window.refreshSupervisor(); });
-    await waitText('.supervisor .supervisor-notice', 'Ανοιχτά συμβάντα');
-    await waitText('.supervisor .supervisor-panic-card', 'Panic Alert');
-    failed = null;
+    await waitText('.supervisor h1', 'Τώρα');
+    await verifyLayout(390);
+    assert.equal(await page.$('.supervisor-refresh-warning'), null);
+    await save('Current-390');
+    failed.add('/incidents/live');
+    await refreshAndWait();
+    const warning = '.supervisor-refresh-warning';
+    await waitText(warning, 'Ανοιχτά συμβάντα');
+    const incidentUpdated = await page.$eval(warning + ' time', el => el.dateTime);
+    failed.add('/guards/active');
+    await refreshAndWait();
+    await waitText(warning, 'Υπηρεσία φυλάκων');
+    const warnings = await page.$$eval(warning + ' p', entries => entries.map(el => ({
+      text: el.textContent, time: el.querySelector('time')?.dateTime,
+    })));
+    assert.equal(warnings.length, 2);
+    assert.equal(warnings.find(entry => entry.text.startsWith('Ανοιχτά συμβάντα')).time, incidentUpdated);
+    assert.ok(warnings.find(entry => entry.text.startsWith('Υπηρεσία φυλάκων')).time > incidentUpdated);
+    await waitText('.supervisor-panic-card .supervisor-flag', 'Σε εξέλιξη');
+    for (const width of [320, 390]) {
+      await verifyLayout(width);
+      const positions = await page.evaluate(selector => ({
+        notice: document.querySelector(selector).getBoundingClientRect().bottom,
+        data: document.querySelector('.supervisor-panic-card').getBoundingClientRect().top,
+        viewport: window.innerHeight, scroll: document.querySelector('main').scrollTop,
+      }), warning);
+      assert.ok(positions.notice < positions.data && positions.notice < positions.viewport);
+      assert.equal(positions.scroll, 0);
+      await save('Delayed-' + width);
+    }
+    failed.clear();
     scenario = 'quiet';
-    await clickText('.supervisor-notice button', 'Επανάληψη');
-    await waitText('.supervisor .supervisor-quiet-box', 'Καμία καταγεγραμμένη εκκρεμότητα');
+    await clickText(warning + ' button', 'Επανάληψη');
+    await waitText('.supervisor-quiet-box', 'Καμία καταγεγραμμένη εκκρεμότητα');
+    assert.equal(await page.$(warning), null);
     scenario = 'empty';
     await page.evaluate(() => { window.refreshSupervisor(); });
     await selectTab('sites');
@@ -263,27 +387,33 @@ test('Supervisor uses the real Dashboard authentication and keeps synthetic read
     await waitText('.login-error', 'session is no longer active');
     assert.equal(await page.$('.supervisor-site-card'), null);
 
-    for (const denied of ['other', 'limited', 'preview']) {
-      mode = denied;
-      const start = calls.length;
-      await page.goto(origin + '/#supervisor/sites/1');
-      await page.reload();
-      await waitText('.supervisor .supervisor-empty', 'εξουσιοδοτημένους λογαριασμούς');
-      assert.ok(calls.slice(start).every(call => ['/auth/context', '/admin/heartbeat'].includes(call.endpoint)));
-      assert.equal(await page.$('.supervisor .supervisor-tabs'), null);
+    for (const width of [320, 390]) {
+      await page.setViewport({width, height: 840, isMobile: true, hasTouch: true});
+      for (const denied of ['other', 'limited', 'preview']) {
+        mode = denied;
+        const start = calls.length;
+        await page.goto(origin + '/#supervisor/sites/1');
+        await page.reload();
+        await waitText('.supervisor .supervisor-empty', 'εξουσιοδοτημένους λογαριασμούς');
+        assert.ok(calls.slice(start).every(call => ['/auth/context', '/admin/heartbeat'].includes(call.endpoint)));
+        assert.equal(await page.$('.supervisor .supervisor-tabs'), null);
+      }
     }
     mode = 'demo';
-    for (const width of [320, 1440]) {
-      await page.setViewport({width, height: 840});
+    for (const width of [320, 390, 1440]) {
+      await page.setViewport({width, height: 840, isMobile: width < 500, hasTouch: width < 500});
       await page.goto(origin + '/');
       await waitText('.supervisor-entry', 'Προβολή Επόπτη');
       assert.ok(await page.$('.dashboard-overview'));
       assert.equal(await page.$('.supervisor'), null);
+      await page.locator('.supervisor-entry').click();
+      await waitText('.supervisor h1', 'Τώρα');
+      await page.locator('.supervisor-dashboard-return').click();
+      await page.waitForSelector('.dashboard-overview');
     }
-    await page.click('.supervisor-entry');
-    await waitText('.supervisor h1', 'Τώρα');
-    await page.click('.supervisor-dashboard-return');
-    await page.waitForSelector('.dashboard-overview');
+    assert.ok(calls.filter(call => call.endpoint.startsWith('/incidents/')).every(call =>
+      call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
+    assert.equal(calls.some(call => call.endpoint === '/alert' || call.endpoint.startsWith('/notify')), false);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
   } finally {

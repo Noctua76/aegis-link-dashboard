@@ -56,7 +56,7 @@ function nextSnapshot(previous, results) {
   for (const [key, result] of results) {
     const prior = previous[key];
     if (result.status === 'fulfilled') {
-      resources[key] = {data: result.value, status: 'ready', at: Date.now()};
+      resources[key] = {data: result.value, status: 'ready', at: result.at};
     } else if ([401, 403].includes(result.reason?.status)) {
       resources[key] = {data: null, status: 'unavailable'};
     } else {
@@ -137,7 +137,7 @@ export function useSupervisor(session, {includeHistory, focus}) {
           work.push(['history', work[1][1].then(shifts => loadClosedHistory(get, shifts, queryAtStart.focus))]);
         }
         const results = await Promise.all(work.map(async ([key, promise]) =>
-          [key, await promise.then(value => ({status: 'fulfilled', value}), reason => ({status: 'rejected', reason}))]));
+          [key, await promise.then(value => ({status: 'fulfilled', value, at: Date.now()}), reason => ({status: 'rejected', reason}))]));
         if (!usable()) return;
         if (results.some(([, result]) => result.reason?.status === 401)) throw new RequestError(401);
         const confirmed = (await get('/auth/context')).auth;

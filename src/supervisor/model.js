@@ -69,6 +69,7 @@ export function currentShiftRows(data, now = Date.now()) {
 }
 
 const dutyKey = row => id(row.guard_id) + ':' + id(row.site_id);
+const onDutyCount = rows => rows && new Set(rows.map(row => id(row.guard_id))).size;
 const priorityRank = priority => ({critical: 0, high: 1, medium: 2, normal: 3, low: 4})[priority?.toLowerCase()] ?? 5;
 export const openIncidents = rows => rows
   .filter(row => ['active', 'in_progress'].includes(row.status))
@@ -85,7 +86,7 @@ export function makeSupervisorView(resources) {
   const current = shifts ? currentShiftRows(shifts).filter(row => eligibleIds.has(id(row.site_id))) : [];
   const incidentRows = resources.incidents?.data?.map(row => incidentAtSite(row, sites));
   const open = incidentRows;
-  const dutyRows = resources.sites?.data && resources.duty?.data?.filter(row => hasGuardOnDuty(row) && eligibleIds.has(id(row.site_id)));
+  const dutyRows = resources.sites?.data && resources.duty?.data?.filter(row => row.guard_id && hasGuardOnDuty(row) && eligibleIds.has(id(row.site_id)));
   const dutyKeys = new Set(dutyRows?.map(dutyKey));
   const pending = current.filter(row => row.operational_status === 'no_guard' && !row.check_in_at && !row.check_in_time &&
     !row.sessions?.some(session => session.login_at || session.login_time));
@@ -135,12 +136,12 @@ export function makeSupervisorView(resources) {
       open: open?.filter(row => row.siteId === siteId),
       openComplete: open?.every(row => row.siteId !== null) ?? false,
       pending: pending.filter(row => id(row.site_id) === siteId),
-      dutyCount: dutyRows?.filter(row => id(row.site_id) === siteId).length,
+      dutyCount: onDutyCount(dutyRows?.filter(row => id(row.site_id) === siteId)),
     };
   });
 
   return {sites: summaries, team: [...team.values()], guards, open,
-    pending, dutyCount: dutyRows?.length, zone: shifts?.timezone, current};
+    pending, dutyCount: onDutyCount(dutyRows), zone: shifts?.timezone, current};
 }
 
 export function guardPhone(guard) {

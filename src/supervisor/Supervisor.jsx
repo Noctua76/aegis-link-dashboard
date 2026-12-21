@@ -7,7 +7,7 @@ const incidentStatus = {active: 'Ενεργό', in_progress: 'Σε εξέλιξ�
 const priorities = {critical: 'Κρίσιμη προτεραιότητα', high: 'Υψηλή προτεραιότητα',
   medium: 'Μεσαία προτεραιότητα', normal: 'Κανονική προτεραιότητα', low: 'Χαμηλή προτεραιότητα'};
 const patrolStatus = {due_soon: 'Πλησιάζει', overdue: 'Εκπρόθεσμη'};
-const resourceLabels = {sites: 'Φυλάξεις', shifts: 'Βάρδιες', duty: 'Υπηρεσία', contacts: 'Επικοινωνία',
+const resourceLabels = {sites: 'Φυλάξεις', shifts: 'Βάρδιες', duty: 'Υπηρεσία φυλάκων', contacts: 'Επικοινωνία',
   patrols: 'Περιπολίες', incidents: 'Ανοιχτά συμβάντα', history: 'Κλειστά συμβάντα'};
 
 function Arrow({back = false}) {
@@ -52,27 +52,35 @@ function IncidentCard({row, zone}) {
 function Coverage({dutyCount}) {
   return <a className="supervisor-coverage" href={supervisorLink('sites')}>
     <div className="supervisor-coverage-top"><strong>Επιβεβαιωμένη κάλυψη</strong><Arrow/></div>
-    <p>{unavailable} · Απαιτούμενες θέσεις</p>
-    <p>{dutyCount == null ? unavailable : dutyCount} ενεργές καταγεγραμμένες υπηρεσίες</p>
+    <p>Απαιτούμενες θέσεις · {unavailable}</p>
+    <p>Φύλακες σε υπηρεσία · {dutyCount ?? unavailable}</p>
   </a>;
 }
 
-function RefreshStatus({resources, refresh, zone}) {
+function RefreshTime({at, zone}) {
+  const instant = new Date(at).toISOString();
+  const timezone = zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return <time dateTime={instant}>{siteClock(instant, timezone, true)}</time>;
+}
+
+function RefreshWarning({resources, refresh, zone}) {
   const entries = Object.entries(resources);
   const stale = entries.filter(([, value]) => value.status === 'stale');
   const missing = entries.filter(([, value]) => value.status === 'unavailable');
-  const times = entries.map(([, value]) => value.at).filter(Boolean);
-  const at = times.length && Math.max(...times);
-  const last = value => siteClock(new Date(value).toISOString(), zone || Intl.DateTimeFormat().resolvedOptions().timeZone, true);
-  return <>
-    {(stale.length > 0 || missing.length > 0) && <div className="supervisor-notice" role="status">
-      <strong>Η ενημέρωση δεν ολοκληρώθηκε</strong>
-      {stale.map(([key, value]) => <p key={key}>{resourceLabels[key]} · Στοιχεία από {last(value.at)}</p>)}
-      {missing.length > 0 && <p>{unavailable} · {missing.map(([key]) => resourceLabels[key]).join(', ')}</p>}
-      <button type="button" onClick={refresh}>Επανάληψη ενημέρωσης</button>
-    </div>}
-    {at ? <p className="supervisor-updated">Τελευταία επιτυχής ενημέρωση <time dateTime={new Date(at).toISOString()}>{last(at)}</time></p> : null}
-  </>;
+  if (!stale.length && !missing.length) return null;
+  return <div className="supervisor-notice supervisor-refresh-warning" role="status">
+    <strong>{stale.length ? 'Καθυστέρηση ενημέρωσης' : 'Η ενημέρωση δεν ολοκληρώθηκε'}</strong>
+    {stale.map(([key, value]) => <p key={key}>{resourceLabels[key]} · Τελευταία επιτυχής ενημέρωση <RefreshTime at={value.at} zone={zone}/></p>)}
+    {missing.length > 0 && <p>{unavailable} · {missing.map(([key]) => resourceLabels[key]).join(', ')}</p>}
+    <button type="button" onClick={refresh}>Επανάληψη ενημέρωσης</button>
+  </div>;
+}
+
+function LatestRefresh({resources, zone}) {
+  const times = Object.values(resources).map(value => value.at).filter(Boolean);
+  return times.length > 0 && <p className="supervisor-updated">
+    Τελευταία επιτυχής ενημέρωση <RefreshTime at={Math.max(...times)} zone={zone}/>
+  </p>;
 }
 
 function PersonRow({person, contacts, guards, zone}) {
@@ -92,8 +100,8 @@ function PersonRow({person, contacts, guards, zone}) {
 
 function SiteCard({site}) {
   return <article className="supervisor-site-card">
-    <div className="supervisor-site-title"><h2>{site.name}</h2><span className="supervisor-site-stat">Κάλυψη · {unavailable}</span></div>
-    <p>Σε υπηρεσία · {site.dutyCount ?? unavailable}</p>
+    <div className="supervisor-site-title"><h2>{site.name}</h2><span className="supervisor-site-stat">Απαιτούμενες θέσεις · {unavailable}</span></div>
+    <p>Φύλακες σε υπηρεσία · {site.dutyCount ?? unavailable}</p>
     <p className={site.patrols?.length ? 'supervisor-warning' : ''}>Εκκρεμείς περιπολίες · {site.patrols?.length ?? unavailable}</p>
     <p className={site.open?.length ? 'supervisor-urgent' : ''}>Ανοιχτά συμβάντα · {site.openComplete ? site.open.length : unavailable}</p>
     <a className="supervisor-site-link" href={supervisorLink('sites', site.siteId)}>Στοιχεία φύλαξης <Arrow/></a>
@@ -104,8 +112,8 @@ function SiteDetail({site, view, resources, headingRef, section}) {
   return <>
     <Title headingRef={headingRef} name={site.name} subtitle={site.location}/>
     <dl className="supervisor-info">
-      <div><dt>Επιβεβαιωμένη κάλυψη</dt><dd>{unavailable}</dd></div>
-      <div><dt>Καταγεγραμμένες υπηρεσίες</dt><dd>{site.dutyCount ?? unavailable}</dd></div>
+      <div><dt>Απαιτούμενες θέσεις</dt><dd>{unavailable}</dd></div>
+      <div><dt>Φύλακες σε υπηρεσία</dt><dd>{site.dutyCount ?? unavailable}</dd></div>
     </dl>
     <h2 className="supervisor-section-title" data-current-section={section === 'checkins' ? '' : undefined} tabIndex={-1}>Βάρδια και check-in</h2>
     {!site.shifts.length && <p className="supervisor-empty">{resources.shifts?.data ? 'Δεν υπάρχουν στοιχεία τρέχουσας βάρδιας.' : unavailable}</p>}
@@ -255,6 +263,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
       </header>
+      {gate === 'ready' && <RefreshWarning {...{resources, refresh, zone}}/>}
       <main className="supervisor-app-scroll" ref={scroller}>
         <div className="supervisor-app-page">
           {gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
@@ -279,7 +288,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
                 {history?.partial && <p className="supervisor-updated">Μερικά αποτελέσματα · <a href="#" onClick={openFullIncidents}>Πλήρες ιστορικό στο Dashboard</a></p>}
               </>}
             </>)}
-            <RefreshStatus {...{resources, refresh, zone}}/>
+            <LatestRefresh {...{resources, zone}}/>
           </>}
         </div>
       </main>

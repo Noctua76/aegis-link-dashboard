@@ -128,7 +128,7 @@ jobs:
           AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-supervisor-browser/node_modules/puppeteer" \
           AEGIS_SUPERVISOR_SCREENSHOTS="$RUNNER_TEMP/aegis-supervisor-screenshots" \
           node --test security-tests/supervisor.browser.mjs
-      - name: Attach four Supervisor screenshots
+      - name: Attach Supervisor screenshots
         uses: actions/upload-artifact@v4
         with:
           name: supervisor-synthetic-screenshots

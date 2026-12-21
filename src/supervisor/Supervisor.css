@@ -52,7 +52,7 @@
 .supervisor .supervisor-flag { display:inline-flex;align-items:center;gap:7px;font-size:.75rem;font-weight:720;line-height:1.25;color:var(--red) }
 .supervisor .supervisor-flag .supervisor-signal { width:6px;height:6px }
 .supervisor .supervisor-alert-top { display:flex;align-items:center;justify-content:space-between;gap:8px }
-.supervisor .supervisor-alert-top time { font-size:.78rem;color:var(--red);font-weight:720 }
+.supervisor .supervisor-alert-top time { flex:none;white-space:nowrap;font-size:.78rem;color:var(--red);font-weight:720 }
 .supervisor .supervisor-panic-card h3 { margin:7px 0 3px;font-size:1.16rem;line-height:1.2;letter-spacing:-.045em }
 .supervisor .supervisor-panic-card p { color:#66534f;font-size:.8rem;line-height:1.45 }
 .supervisor .supervisor-alert-link { margin-top:9px;min-height:38px;display:flex;align-items:center;justify-content:space-between;gap:8px;border-top:1px solid #e6d6d0;color:var(--red);font-size:.79rem;font-weight:750 }
@@ -128,6 +128,12 @@
 .supervisor .supervisor-item-row .supervisor-row-end { white-space: normal; text-align: right; }
 .supervisor .supervisor-site-stat { white-space: normal; text-align: right; }
 .supervisor .supervisor-call-small { display: inline-flex; align-items: center; justify-content: center; }
+.supervisor .supervisor-refresh-warning {
+  flex: none;
+  max-height: 36vh;
+  overflow: auto;
+  margin: 10px 20px 0;
+}
 .supervisor .supervisor-notice button {
   margin-top: 6px; min-height: 44px; border: 1px solid currentColor; border-radius: 7px;
   padding: 5px 9px; background: transparent; font-size: .78rem;
@@ -157,6 +163,7 @@
 }
 @media (max-width: 350px) {
   .supervisor .supervisor-app-page, .supervisor .supervisor-app-header { padding-inline: 15px; }
+  .supervisor .supervisor-refresh-warning { margin-inline: 15px; }
   .supervisor .supervisor-pills { gap: 5px; }
   .supervisor .supervisor-pill { padding-inline: 7px; }
   .supervisor .supervisor-tab { font-size: .67rem; }
