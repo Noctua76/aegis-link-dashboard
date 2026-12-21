@@ -11,24 +11,24 @@ const resourceLabels = {sites: 'Φυλάξεις', shifts: 'Βάρδιες', dut
   patrols: 'Περιπολίες', incidents: 'Ανοιχτά συμβάντα', history: 'Κλειστά συμβάντα'};
 
 function Arrow({back = false}) {
-  return <i className={back ? 'chevron left' : 'chevron'} aria-hidden="true"/>;
+  return <i className={back ? 'supervisor-chevron supervisor-left' : 'supervisor-chevron'} aria-hidden="true"/>;
 }
 
 function Title({headingRef, name, subtitle}) {
-  return <header><h1 ref={headingRef} tabIndex={-1}>{name}</h1>{subtitle && <p className="page-subtitle">{subtitle}</p>}</header>;
+  return <header><h1 ref={headingRef} tabIndex={-1}>{name}</h1>{subtitle && <p className="supervisor-page-subtitle">{subtitle}</p>}</header>;
 }
 
 function Filters({options, selected, onChange}) {
-  return <div className="pills" role="group" aria-label="Φίλτρα">
-    {options.map(([value, name]) => <button key={value} type="button" className="pill"
+  return <div className="supervisor-pills" role="group" aria-label="Φίλτρα">
+    {options.map(([value, name]) => <button key={value} type="button" className="supervisor-pill"
       aria-pressed={selected === value} onClick={() => onChange(value)}>{name}</button>)}
   </div>;
 }
 
 function Row({name, description, status, href}) {
-  const contents = <><span className="row-main"><strong>{name}</strong>{description && <small>{description}</small>}</span>
-    <span className="row-end">{status}{href && <Arrow/>}</span></>;
-  return href ? <a className="item-row" href={href}>{contents}</a> : <div className="item-row">{contents}</div>;
+  const contents = <><span className="supervisor-row-main"><strong>{name}</strong>{description && <small>{description}</small>}</span>
+    <span className="supervisor-row-end">{status}{href && <Arrow/>}</span></>;
+  return href ? <a className="supervisor-item-row" href={href}>{contents}</a> : <div className="supervisor-item-row">{contents}</div>;
 }
 
 function IncidentCard({row, zone}) {
@@ -37,21 +37,21 @@ function IncidentCard({row, zone}) {
     return <Row href={detail} name={row.reference || 'Συμβάν #' + row.id}
       description={[row.site_name, siteClock(row.resolved_at, zone, true)].filter(Boolean).join(' · ')} status="Κλειστό"/>;
   }
-  return <a className="panic-card" href={detail}>
-    <div className="alert-top">
-      <span className="flag"><i className="signal" aria-hidden="true"/>{incidentStatus[row.status]}
+  return <a className="supervisor-panic-card" href={detail}>
+    <div className="supervisor-alert-top">
+      <span className="supervisor-flag"><i className="supervisor-signal" aria-hidden="true"/>{incidentStatus[row.status]}
         {row.priority && ' · ' + (priorities[row.priority.toLowerCase()] || row.priority)}</span>
       <time dateTime={row.triggered_at}>{siteClock(row.triggered_at, zone)}</time>
     </div>
     <h3>{row.reference || 'Συμβάν #' + row.id}</h3>
     <p>{[row.site_name, row.guard_name].filter(Boolean).join(' · ') || unavailable}</p>
-    <span className="alert-link">Άνοιγμα συμβάντος <Arrow/></span>
+    <span className="supervisor-alert-link">Άνοιγμα συμβάντος <Arrow/></span>
   </a>;
 }
 
 function Coverage({dutyCount}) {
-  return <a className="coverage" href={supervisorLink('sites')}>
-    <div className="coverage-top"><strong>Επιβεβαιωμένη κάλυψη</strong><Arrow/></div>
+  return <a className="supervisor-coverage" href={supervisorLink('sites')}>
+    <div className="supervisor-coverage-top"><strong>Επιβεβαιωμένη κάλυψη</strong><Arrow/></div>
     <p>{unavailable} · Απαιτούμενες θέσεις</p>
     <p>{dutyCount == null ? unavailable : dutyCount} ενεργές καταγεγραμμένες υπηρεσίες</p>
   </a>;
@@ -65,13 +65,13 @@ function RefreshStatus({resources, refresh, zone}) {
   const at = times.length && Math.max(...times);
   const last = value => siteClock(new Date(value).toISOString(), zone || Intl.DateTimeFormat().resolvedOptions().timeZone, true);
   return <>
-    {(stale.length > 0 || missing.length > 0) && <div className="notice" role="status">
+    {(stale.length > 0 || missing.length > 0) && <div className="supervisor-notice" role="status">
       <strong>Η ενημέρωση δεν ολοκληρώθηκε</strong>
       {stale.map(([key, value]) => <p key={key}>{resourceLabels[key]} · Στοιχεία από {last(value.at)}</p>)}
       {missing.length > 0 && <p>{unavailable} · {missing.map(([key]) => resourceLabels[key]).join(', ')}</p>}
       <button type="button" onClick={refresh}>Επανάληψη ενημέρωσης</button>
     </div>}
-    {at ? <p className="updated">Τελευταία επιτυχής ενημέρωση <time dateTime={new Date(at).toISOString()}>{last(at)}</time></p> : null}
+    {at ? <p className="supervisor-updated">Τελευταία επιτυχής ενημέρωση <time dateTime={new Date(at).toISOString()}>{last(at)}</time></p> : null}
   </>;
 }
 
@@ -80,51 +80,51 @@ function PersonRow({person, contacts, guards, zone}) {
   const phone = contacts?.status === 'ready' && guard?.active === true ? guardPhone(guard) : null;
   const name = person.name || 'Φύλακας';
   const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
-  return <div className="person-row">
-    <span className={person.pending ? 'avatar pending' : 'avatar'} aria-hidden="true">{initials}</span>
-    <span className="row-main"><strong>{name}</strong><small>{person.site}</small>
+  return <div className="supervisor-person-row">
+    <span className={person.pending ? 'supervisor-avatar supervisor-pending' : 'supervisor-avatar'} aria-hidden="true">{initials}</span>
+    <span className="supervisor-row-main"><strong>{name}</strong><small>{person.site}</small>
       <small>{person.checkIn ? 'Check-in ' + siteClock(person.checkIn, zone) : person.loggedAt
         ? 'Check-in ' + person.loggedAt + ' (Αθήνα)' : person.pending ? 'Εκκρεμεί επιβεβαίωση έναρξης' : 'Check-in · ' + unavailable}</small>
     </span>
-    {phone && <a className="call-small" href={phone} aria-label={'Κλήση φύλακα ' + name}>Κλήση</a>}
+    {phone && <a className="supervisor-call-small" href={phone} aria-label={'Κλήση φύλακα ' + name}>Κλήση</a>}
   </div>;
 }
 
 function SiteCard({site}) {
-  return <article className="site-card">
-    <div className="site-title"><h2>{site.name}</h2><span className="site-stat">Κάλυψη · {unavailable}</span></div>
+  return <article className="supervisor-site-card">
+    <div className="supervisor-site-title"><h2>{site.name}</h2><span className="supervisor-site-stat">Κάλυψη · {unavailable}</span></div>
     <p>Σε υπηρεσία · {site.dutyCount ?? unavailable}</p>
-    <p className={site.patrols?.length ? 'warning' : ''}>Εκκρεμείς περιπολίες · {site.patrols?.length ?? unavailable}</p>
-    <p className={site.open?.length ? 'urgent' : ''}>Ανοιχτά συμβάντα · {site.openComplete ? site.open.length : unavailable}</p>
-    <a className="site-link" href={supervisorLink('sites', site.siteId)}>Στοιχεία φύλαξης <Arrow/></a>
+    <p className={site.patrols?.length ? 'supervisor-warning' : ''}>Εκκρεμείς περιπολίες · {site.patrols?.length ?? unavailable}</p>
+    <p className={site.open?.length ? 'supervisor-urgent' : ''}>Ανοιχτά συμβάντα · {site.openComplete ? site.open.length : unavailable}</p>
+    <a className="supervisor-site-link" href={supervisorLink('sites', site.siteId)}>Στοιχεία φύλαξης <Arrow/></a>
   </article>;
 }
 
 function SiteDetail({site, view, resources, headingRef, section}) {
   return <>
     <Title headingRef={headingRef} name={site.name} subtitle={site.location}/>
-    <dl className="info">
+    <dl className="supervisor-info">
       <div><dt>Επιβεβαιωμένη κάλυψη</dt><dd>{unavailable}</dd></div>
       <div><dt>Καταγεγραμμένες υπηρεσίες</dt><dd>{site.dutyCount ?? unavailable}</dd></div>
     </dl>
-    <h2 className="section-title" data-current-section={section === 'checkins' ? '' : undefined} tabIndex={-1}>Βάρδια και check-in</h2>
-    {!site.shifts.length && <p className="empty">{resources.shifts?.data ? 'Δεν υπάρχουν στοιχεία τρέχουσας βάρδιας.' : unavailable}</p>}
+    <h2 className="supervisor-section-title" data-current-section={section === 'checkins' ? '' : undefined} tabIndex={-1}>Βάρδια και check-in</h2>
+    {!site.shifts.length && <p className="supervisor-empty">{resources.shifts?.data ? 'Δεν υπάρχουν στοιχεία τρέχουσας βάρδιας.' : unavailable}</p>}
     {site.shifts.map(shift => <Row key={shift.shift_key} name={shift.shift_label || 'Προγραμματισμένη βάρδια'}
       description={siteClock(shift.shift_start_at, view.zone) + '–' + siteClock(shift.shift_end_at, view.zone)}
       status={shift.check_in_at ? 'Check-in ' + siteClock(shift.check_in_at, view.zone)
         : site.pending.includes(shift) ? 'Εκκρεμεί' : unavailable}/>)}
-    <h2 className="section-title">Φύλακες</h2>
+    <h2 className="supervisor-section-title">Φύλακες</h2>
     {view.team.filter(person => person.siteId === site.siteId).map(person =>
       <PersonRow key={person.key} person={person} {...{contacts: resources.contacts, guards: view.guards, zone: view.zone}}/>)}
-    <h2 className="section-title" data-current-section={section === 'patrols' ? '' : undefined} tabIndex={-1}>Εκκρεμείς περιπολίες</h2>
-    {site.patrols === null ? <p className="empty">{unavailable}</p>
-      : site.patrols.length === 0 ? <p className="empty">Δεν υπάρχουν εκκρεμείς περιπολίες.</p>
+    <h2 className="supervisor-section-title" data-current-section={section === 'patrols' ? '' : undefined} tabIndex={-1}>Εκκρεμείς περιπολίες</h2>
+    {site.patrols === null ? <p className="supervisor-empty">{unavailable}</p>
+      : site.patrols.length === 0 ? <p className="supervisor-empty">Δεν υπάρχουν εκκρεμείς περιπολίες.</p>
         : site.patrols.map(row => <Row key={row.occurrence_key} name={row.point_name || 'Περιπολία'}
           description={[siteClock(row.scheduled_at, row.timezone || view.zone), row.assigned_guard].filter(Boolean).join(' · ')}
           status={patrolStatus[row.status]}/>)}
-    <h2 className="section-title" data-current-section={section === 'incidents' ? '' : undefined} tabIndex={-1}>Ανοιχτά συμβάντα</h2>
+    <h2 className="supervisor-section-title" data-current-section={section === 'incidents' ? '' : undefined} tabIndex={-1}>Ανοιχτά συμβάντα</h2>
     {site.open?.map(row => <IncidentCard key={row.id} row={row} zone={view.zone}/>)}
-    {!site.open?.length && <p className="empty">{site.openComplete ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>}
+    {!site.open?.length && <p className="supervisor-empty">{site.openComplete ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>}
   </>;
 }
 
@@ -135,19 +135,19 @@ function IncidentDetail({row, zone, headingRef, openFullIncidents}) {
     [row.triggered_at, 'Καταγραφή συμβάντος'],
   ].filter(([at]) => at);
   return <>
-    <p className="flag">{incidentStatus[row.status]}</p>
+    <p className="supervisor-flag">{incidentStatus[row.status]}</p>
     <Title headingRef={headingRef} name={row.reference || 'Συμβάν #' + row.id}
       subtitle={[row.site_name, siteClock(row.triggered_at, zone, true)].filter(Boolean).join(' · ')}/>
-    <dl className="info">
+    <dl className="supervisor-info">
       <div><dt>Φύλακας</dt><dd>{row.guard_name || unavailable}</dd></div>
       <div><dt>Χειριστής</dt><dd>{operator || unavailable}</dd></div>
       <div><dt>Τελευταίο check-in</dt><dd>{unavailable}</dd></div>
     </dl>
-    <h2 className="section-title">Χρονολόγιο</h2>
-    {timeline.length ? <ol className="timeline">{timeline.map(([at, event]) => <li key={event}>
+    <h2 className="supervisor-section-title">Χρονολόγιο</h2>
+    {timeline.length ? <ol className="supervisor-timeline">{timeline.map(([at, event]) => <li key={event}>
       <time dateTime={at}>{siteClock(at, zone)}</time><span>{event}</span>
-    </li>)}</ol> : <p className="empty">{unavailable}</p>}
-    <a className="site-link" href="#" onClick={openFullIncidents}>Live Incidents στο πλήρες Dashboard <Arrow/></a>
+    </li>)}</ol> : <p className="supervisor-empty">{unavailable}</p>}
+    <a className="supervisor-site-link" href="#" onClick={openFullIncidents}>Live Incidents στο πλήρες Dashboard <Arrow/></a>
   </>;
 }
 
@@ -158,7 +158,7 @@ function Overview({view, resources, headingRef, subtitle}) {
   const total = (view.open?.length || 0) + view.pending.length + patrols.length;
   return <>
     <Title headingRef={headingRef} name="Τώρα" subtitle={subtitle}/>
-    <div className="section-heading"><h2>Χρειάζονται ενέργεια</h2>{complete && <span>{total} εκκρεμότητες</span>}</div>
+    <div className="supervisor-section-heading"><h2>Χρειάζονται ενέργεια</h2>{complete && <span>{total} εκκρεμότητες</span>}</div>
     {view.open?.map(row => <IncidentCard key={row.id} row={row} zone={view.zone}/>)}
     {view.pending.map(row => <Row key={row.shift_key} name="Βάρδια χωρίς check-in"
       description={row.site_name + ' · Έναρξη ' + siteClock(row.shift_start_at, view.zone)}
@@ -166,10 +166,10 @@ function Overview({view, resources, headingRef, subtitle}) {
     {patrols.map(row => <Row key={row.occurrence_key} name="Εκκρεμής περιπολία"
       description={row.site.name + ' · ' + siteClock(row.scheduled_at, row.timezone || view.zone)}
       status={patrolStatus[row.status]} href={supervisorLink('sites', row.site.siteId, 'patrols')}/>)}
-    {total === 0 && (complete ? <p className="quiet-box">Καμία καταγεγραμμένη εκκρεμότητα</p>
-      : <p className="empty">{noSites ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.'
+    {total === 0 && (complete ? <p className="supervisor-quiet-box">Καμία καταγεγραμμένη εκκρεμότητα</p>
+      : <p className="supervisor-empty">{noSites ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.'
         : 'Δεν υπάρχουν επιβεβαιωμένες εκκρεμότητες στα διαθέσιμα στοιχεία.'}</p>)}
-    {!complete && <p className="updated">{unavailable} · Πλήθος εκκρεμοτήτων</p>}
+    {!complete && <p className="supervisor-updated">{unavailable} · Πλήθος εκκρεμοτήτων</p>}
     <Coverage dutyCount={view.dutyCount}/>
   </>;
 }
@@ -187,26 +187,26 @@ function Team({view, resources, headingRef, subtitle}) {
     <Filters options={[[ 'all', 'Όλη η βάρδια'], ['onduty', 'Σε υπηρεσία'], ['pending', 'Εκκρεμότητες']]}
       selected={filter} onChange={setFilter}/>
     {filter !== 'onduty' && <>
-      <h2 className="subheading">Χωρίς επιβεβαιωμένη έναρξη</h2>
-      {pending.length ? render(pending) : <p className="empty">{resources.shifts?.data ? 'Δεν υπάρχουν καταγεγραμμένες εκκρεμότητες ανάθεσης.' : unavailable}</p>}
+      <h2 className="supervisor-subheading">Χωρίς επιβεβαιωμένη έναρξη</h2>
+      {pending.length ? render(pending) : <p className="supervisor-empty">{resources.shifts?.data ? 'Δεν υπάρχουν καταγεγραμμένες εκκρεμότητες ανάθεσης.' : unavailable}</p>}
     </>}
     {filter !== 'pending' && <>
-      <h2 className="subheading">Σε υπηρεσία</h2>
+      <h2 className="supervisor-subheading">Σε υπηρεσία</h2>
       {onDuty.length ? render(filter === 'all' && !expanded ? onDuty.slice(0, 3) : onDuty)
-        : <p className="empty">{resources.duty?.data ? 'Κανένας φύλακας σε υπηρεσία.' : unavailable}</p>}
-      {filter === 'all' && onDuty.length > 3 && <button className="more" type="button"
+        : <p className="supervisor-empty">{resources.duty?.data ? 'Κανένας φύλακας σε υπηρεσία.' : unavailable}</p>}
+      {filter === 'all' && onDuty.length > 3 && <button className="supervisor-more" type="button"
         aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         {expanded ? 'Σύμπτυξη λίστας' : 'Άλλοι ' + (onDuty.length - 3) + ' φύλακες σε υπηρεσία'} <Arrow/>
       </button>}
-      {filter === 'all' && assigned.length > 0 && <><h2 className="subheading">Άλλες αναθέσεις βάρδιας</h2>{render(assigned)}</>}
+      {filter === 'all' && assigned.length > 0 && <><h2 className="supervisor-subheading">Άλλες αναθέσεις βάρδιας</h2>{render(assigned)}</>}
     </>}
   </>;
 }
 
 function SessionMessage({gate, refresh}) {
-  if (gate === 'loading') return <p className="empty" role="status">Φόρτωση επιχειρησιακών στοιχείων…</p>;
-  if (gate === 'denied') return <p className="empty" role="status">Η Προβολή Επόπτη είναι διαθέσιμη σε εξουσιοδοτημένους λογαριασμούς του Demo.</p>;
-  return <div className="notice" role="status"><strong>{unavailable}</strong>
+  if (gate === 'loading') return <p className="supervisor-empty" role="status">Φόρτωση επιχειρησιακών στοιχείων…</p>;
+  if (gate === 'denied') return <p className="supervisor-empty" role="status">Η Προβολή Επόπτη είναι διαθέσιμη σε εξουσιοδοτημένους λογαριασμούς του Demo.</p>;
+  return <div className="supervisor-notice" role="status"><strong>{unavailable}</strong>
     <p>Η αρχική ενημέρωση απέτυχε.</p><button type="button" onClick={refresh}>Επανάληψη ενημέρωσης</button>
   </div>;
 }
@@ -245,47 +245,47 @@ export default function Supervisor({session, hash, openFullIncidents}) {
   }, [tab, id, section, gate, detailAvailable]);
 
   const focusedMissing = <><Title headingRef={headingRef} name={tab === 'sites' ? 'Φύλαξη' : 'Συμβάν'}/>
-    <p className="empty" role="status">{tab === 'incidents' && !historyReady ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
+    <p className="supervisor-empty" role="status">{tab === 'incidents' && !historyReady ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
   return <div className="supervisor" lang="el">
     <div className="supervisor-shell">
-      <header className="app-header">
-        {id ? <a className="back" href={supervisorLink(tab)}><Arrow back/>{tab === 'sites' ? 'Φυλάξεις' : 'Συμβάντα'}</a>
-          : <a className="brand" href={supervisorLink()}>Aegis Link</a>}
-        <a className="dashboard-return" href="#">
+      <header className="supervisor-app-header">
+        {id ? <a className="supervisor-back" href={supervisorLink(tab)}><Arrow back/>{tab === 'sites' ? 'Φυλάξεις' : 'Συμβάντα'}</a>
+          : <a className="supervisor-brand" href={supervisorLink()}>Aegis Link</a>}
+        <a className="supervisor-dashboard-return" href="#">
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
       </header>
-      <main className="app-scroll" ref={scroller}>
-        <div className="app-page">
+      <main className="supervisor-app-scroll" ref={scroller}>
+        <div className="supervisor-app-page">
           {gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
             {tab === 'now' && <Overview {...{view, resources, headingRef, subtitle}}/>}
             {tab === 'team' && <Team {...{view, resources, headingRef, subtitle}}/>}
             {tab === 'sites' && (id ? site ? <SiteDetail {...{site, view, resources, headingRef, section}}/> : focusedMissing : <>
               <Title headingRef={headingRef} name="Φυλάξεις" subtitle={subtitle}/>
               {view.sites.map(row => <SiteCard key={row.siteId} site={row}/>)}
-              {!view.sites.length && <p className="empty">{resources.sites?.data ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.' : unavailable}</p>}
+              {!view.sites.length && <p className="supervisor-empty">{resources.sites?.data ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.' : unavailable}</p>}
             </>)}
             {tab === 'incidents' && (id ? detail ? <IncidentDetail row={detail} {...{zone, headingRef, openFullIncidents}}/> : focusedMissing : <>
               <Title headingRef={headingRef} name="Συμβάντα" subtitle={subtitle}/>
               <Filters options={[[ 'open', 'Ανοιχτά'], ['all', 'Όλα'], ['closed', 'Κλειστά']]}
                 selected={filter} onChange={setFilter}/>
               {filter !== 'closed' && (view.open?.length ? view.open.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)
-                : <p className="empty">{view.open ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>)}
+                : <p className="supervisor-empty">{view.open ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>)}
               {filter !== 'open' && <>
-                {filter === 'all' && <h2 className="subheading">Κλειστά</h2>}
+                {filter === 'all' && <h2 className="supervisor-subheading">Κλειστά</h2>}
                 {closed?.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)}
-                {!closed?.length && <p className="empty" role="status">{!historyReady ? 'Φόρτωση ιστορικού…'
+                {!closed?.length && <p className="supervisor-empty" role="status">{!historyReady ? 'Φόρτωση ιστορικού…'
                   : !history || !view.current.length || history.partial ? unavailable : 'Δεν υπάρχουν κλειστά συμβάντα στην τρέχουσα βάρδια.'}</p>}
-                {history?.partial && <p className="updated">Μερικά αποτελέσματα · <a href="#" onClick={openFullIncidents}>Πλήρες ιστορικό στο Dashboard</a></p>}
+                {history?.partial && <p className="supervisor-updated">Μερικά αποτελέσματα · <a href="#" onClick={openFullIncidents}>Πλήρες ιστορικό στο Dashboard</a></p>}
               </>}
             </>)}
             <RefreshStatus {...{resources, refresh, zone}}/>
           </>}
         </div>
       </main>
-      {gate === 'ready' && <nav className="tabs" aria-label="Πλοήγηση επόπτη">
-        {tabs.map(([key, label]) => <a key={key} className="tab" href={supervisorLink(key)}
-          aria-current={tab === key ? 'page' : undefined}><i className={'tab-icon ' + key} aria-hidden="true"/>{label}</a>)}
+      {gate === 'ready' && <nav className="supervisor-tabs" aria-label="Πλοήγηση επόπτη">
+        {tabs.map(([key, label]) => <a key={key} className="supervisor-tab" href={supervisorLink(key)}
+          aria-current={tab === key ? 'page' : undefined}><i className={'supervisor-tab-icon supervisor-' + key} aria-hidden="true"/>{label}</a>)}
       </nav>}
     </div>
   </div>;

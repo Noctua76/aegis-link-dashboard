@@ -2065,3 +2065,11 @@
 }
 .system-status-page .system-status-ai-note > div { width: 100%; min-width: 0; }
 .system-status-page .system-status-ai-note p { max-width: 72ch; margin: 8px auto 0; }
+
+.supervisor-entry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: #dbeafe;
+  font-size: .85rem;
+}
