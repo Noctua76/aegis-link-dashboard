@@ -107,3 +107,42 @@ jobs:
           name: dashboard-page-artwork-screenshots
           path: ${{ runner.temp }}/aegis-page-artwork
           if-no-files-found: error
+
+  supervisor-preview:
+    if: github.event_name == 'pull_request' && github.head_ref == 'feat/supervisor-mobile-demo'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install isolated pinned Chromium tooling
+        run: npm install --prefix "$RUNNER_TEMP/aegis-supervisor-browser" --no-save --package-lock=false puppeteer@25.1.0
+      - name: Verify Supervisor with synthetic data in Chromium
+        run: |
+          AEGIS_PUPPETEER_MODULE="$RUNNER_TEMP/aegis-supervisor-browser/node_modules/puppeteer" \
+          AEGIS_SUPERVISOR_SCREENSHOTS="$RUNNER_TEMP/aegis-supervisor-screenshots" \
+          node --test security-tests/supervisor.browser.mjs
+      - name: Attach four Supervisor screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: supervisor-synthetic-screenshots
+          path: ${{ runner.temp }}/aegis-supervisor-screenshots
+          if-no-files-found: error
+      - name: Build opt-in Demo review bundle
+        run: npm run build
+        env:
+          VITE_SUPERVISOR_DEMO_PREVIEW: 'true'
+          VITE_APP_BUILD: supervisor-${{ github.event.pull_request.head.sha }}
+          VITE_API_BASE_URL: ${{ vars.AEGIS_SUPERVISOR_DEMO_API_BASE_URL }}
+      - name: Attach Demo review bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: supervisor-demo-review
+          path: dist/
+          if-no-files-found: error

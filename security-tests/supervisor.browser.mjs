@@ -1,0 +1,289 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdirSync, mkdtempSync, rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {createRequire} from 'node:module';
+import {createServer} from 'vite';
+import {fixturePage, makeIncident} from './live-incidents-fixture.mjs';
+
+const require = createRequire(import.meta.url);
+const puppeteer = require(process.env.AEGIS_PUPPETEER_MODULE || 'puppeteer');
+const screenshotDir = process.env.AEGIS_SUPERVISOR_SCREENSHOTS;
+const day = '2026-12-17';
+const now = day + 'T17:59:00Z';
+const permissions = ['dashboard.view', 'incidents.view', 'guards.view', 'sites.view', 'patrols.view'];
+const sites = ['Κεντρική Είσοδος', 'Αποθήκη', 'Περίμετρος', 'Αρχειοθετημένη'].map((name, index) => ({
+  id: index + 1, name, status: index === 3 ? 'archived' : 'active', company_id: 1, location: 'Συνθετική τοποθεσία',
+}));
+const guards = ['Μαρία Αντωνίου', 'Αλέξης Κωνσταντίνου', 'Ελένη Γεωργίου', 'Άννα Παππά', 'Νίκος Παπαδόπουλος'];
+const duty = guards.slice(0, 4).map((full_name, index) => ({guard_id: index + 1, site_id: index === 2 ? 3 : 1,
+  site_name: index === 2 ? sites[2].name : sites[0].name, site_status: 'active', full_name, check_in_time: day + 'T16:00:00'}));
+const currentShift = (site, guardId, pending = false) => ({
+  shift_key: site.id + ':example', company_id: 1, site_id: site.id, site_name: site.name, guard_id: guardId,
+  full_name: guards[guardId - 1], shift_start_at: day + 'T14:00:00Z', shift_end_at: day + 'T22:00:00Z',
+  as_of: now, shift_date: day, operational_status: pending ? 'no_guard' : 'on_duty',
+  check_in_at: pending ? null : day + 'T14:00:00Z', sessions: [],
+});
+const shiftData = [currentShift(sites[0], 1), currentShift(sites[1], 5, true), currentShift(sites[2], 3)];
+const patrolData = sites.map(site => ({site_id: site.id, site_status: site.status,
+  upcoming_patrols: site.id === 3 ? [{occurrence_key: 'scheduled-1', point_name: 'Περιμετρική πύλη',
+    scheduled_at: day + 'T17:30:00Z', timezone: 'Europe/Athens', status: 'overdue', assigned_guard: guards[2]}] : []}));
+const open = {id: 20, site_name: sites[0].name, guard_name: guards[0], status: 'active',
+  priority: 'High', incident_ref: 'Panic Alert', trigger_time: now};
+const closed = makeIncident(21, 'resolved', sites[2], {
+  reference: 'Συνθετικό κλειστό συμβάν', resolved_at: now, resolution: {approved_by: 'Επόπτης δοκιμής'},
+});
+
+test('Supervisor uses the real Dashboard authentication and keeps synthetic reads scoped', {timeout: 100000}, async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'aegis-supervisor-browser-'));
+  const server = await createServer({cacheDir, define: {
+    'import.meta.env.VITE_API_BASE_URL': JSON.stringify('http://synthetic-supervisor.invalid'),
+    'import.meta.env.VITE_SUPERVISOR_DEMO_PREVIEW': JSON.stringify('true'),
+  }, server: {host: '127.0.0.1', port: 0}});
+  let browser;
+  try {
+    await server.listen();
+    const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+    browser = await puppeteer.launch({
+      headless: true, executablePath: process.env.CHROMIUM_PATH || await puppeteer.executablePath(),
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+    });
+    const page = await browser.newPage();
+    const calls = [], errors = [], external = [];
+    let mode = 'demo', scenario = 'active', failed = null;
+    let holdDuty, releaseDuty;
+    const setSession = expectedOrigin => {
+      if (window !== window.top || location.origin !== expectedOrigin) return;
+      const session = JSON.stringify({session_token: 'SYNTHETIC-DEMO', user: {username: 'synthetic.supervisor'}});
+      localStorage.setItem('aegis-current-user', session);
+      localStorage.setItem('aegis-active-menu', 'Dashboard');
+      const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
+      let refresh;
+      window.setInterval = (fn, delay, ...args) => {
+        if (delay !== 20000) return set(fn, delay, ...args);
+        refresh = fn;
+        return -200;
+      };
+      window.clearInterval = id => id === -200 ? refresh = null : clear(id);
+      window.refreshSupervisor = () => refresh?.();
+    };
+    await page.evaluateOnNewDocument(setSession, origin);
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setRequestInterception(true);
+    page.on('request', async request => {
+      if (request.url().startsWith(origin) || /^(data:|about:)/.test(request.url())) return request.continue();
+      const url = new URL(request.url());
+      if (url.hostname !== 'synthetic-supervisor.invalid') {
+        external.push(url.origin);
+        return request.abort();
+      }
+      const headers = {'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+        'Access-Control-Allow-Headers': 'Authorization,Content-Type'};
+      if (request.method() === 'OPTIONS') return request.respond({status: 204, headers});
+      const endpoint = url.pathname;
+      calls.push({endpoint, method: request.method(), query: url.search, auth: request.headers().authorization});
+      const companyId = mode === 'other' ? 2 : 1;
+      const name = mode === 'other' ? 'Other tenant' : 'Aegis Link Demo Environment';
+      let data = {status: 'ok'}, status = endpoint === failed ? 503 : 200;
+      if (endpoint === '/auth/context') data = {auth: {
+        user_id: 1, session_id: 4, username: 'synthetic.supervisor', role: 'supervisor',
+        company_id: companyId, effective_company_id: companyId, company_name: name, effective_company_name: name,
+        tenant_type: mode === 'other' ? 'customer' : 'demo', company_status: 'active',
+        tenant_context_active: false, access_mode: mode === 'preview' ? 'read_only' : 'standard',
+        permissions: mode === 'limited' ? ['dashboard.view'] : permissions,
+      }};
+      if (endpoint === '/auth/context' && mode === 'expired') {
+        status = 401;
+        data = {code: 'AUTH_SESSION_INVALID'};
+      }
+      if (endpoint === '/sites') data.sites = scenario === 'empty' ? [] : sites;
+      if (endpoint === '/guards/shifts/history') {
+        data.day = day;
+        data.timezone = 'Europe/Athens';
+        data.shifts = scenario === 'empty' ? [] : scenario === 'quiet' ? shiftData.map(row =>
+          ({...row, check_in_at: row.shift_start_at, operational_status: 'on_duty'})) : shiftData;
+      }
+      if (endpoint === '/guards/active') {
+        if (holdDuty) {
+          releaseDuty = holdDuty;
+          await holdDuty.promise;
+          holdDuty = null;
+        }
+        data.guards = scenario === 'empty' ? [] : duty;
+      }
+      if (endpoint === '/guards') data.guards = guards.map((_, i) => ({id: i + 1, active: true, mobile_phone: '+1202555010' + i}));
+      if (endpoint === '/patrols/sites') data.sites = scenario === 'active' ? patrolData : patrolData.map(row => ({...row, upcoming_patrols: []}));
+      if (endpoint === '/incidents/live') data = scenario === 'active' ? [open] : [];
+      if (endpoint === '/incidents/history') data.history = fixturePage(url, [closed], sites);
+      if (endpoint === '/incidents/site-monitoring') data = {status: 'ok', open_incident_counts: {active: 1, in_progress: 0}, sites: []};
+      if (endpoint === '/dashboard/metrics') data = {activeIncidents: 1, alertsToday: 1, guardsOnDuty: 4};
+      try {
+        await request.respond({status, headers, contentType: 'application/json', body: JSON.stringify(data)});
+      } catch {
+        // A scoped request can be aborted while the test changes context.
+      }
+    });
+    const selectTab = key => page.click('.supervisor .tab[href="#supervisor/' + key + '"]');
+    const waitText = (selector, value) => page.waitForFunction((sel, text) =>
+      document.querySelector(sel)?.textContent.includes(text), {}, selector, value);
+    const clickText = async (selector, value) => {
+      const target = await page.waitForFunction((sel, text) =>
+        [...document.querySelectorAll(sel)].find(node => node.textContent.includes(text)), {}, selector, value);
+      await target.asElement().click();
+    };
+    const save = async name => {
+      if (!screenshotDir) return;
+      mkdirSync(screenshotDir, {recursive: true});
+      await page.screenshot({path: join(screenshotDir, 'Aegis-Link-Supervisor-' + name + '.png')});
+    };
+    const verifyLayout = async width => {
+      await page.setViewport({width, height: 840, isMobile: true, hasTouch: true});
+      const size = await page.$eval('.supervisor', el => ({
+        width: el.clientWidth, content: el.querySelector('main').scrollWidth, document: document.documentElement.scrollWidth,
+        navigation: el.querySelector('nav').getBoundingClientRect().bottom,
+      }));
+      assert.equal(size.width, width);
+      assert.ok(size.content <= width && size.document <= width && size.navigation <= 840);
+    };
+
+    await page.setViewport({width: 390, height: 840, isMobile: true, hasTouch: true});
+    await page.goto(origin + '/#supervisor/now');
+    await waitText('.supervisor .panic-card', 'Panic Alert');
+    await waitText('.supervisor .updated', 'Τελευταία επιτυχής ενημέρωση');
+    assert.deepEqual(await page.$$eval('.app-page > .panic-card h3, .app-page > .item-row strong',
+      rows => rows.map(row => row.textContent)), ['Panic Alert', 'Βάρδια χωρίς check-in', 'Εκκρεμής περιπολία']);
+    assert.equal(await page.$eval('.panic-card time', time => time.textContent), '19:59');
+    await verifyLayout(390);
+    await save('Now');
+    const reads = calls.filter(call => !['/admin/heartbeat', '/auth/context'].includes(call.endpoint));
+    assert.deepEqual(new Set(reads.map(call => call.endpoint)),
+      new Set(['/sites', '/guards/active', '/guards', '/guards/shifts/history', '/patrols/sites', '/incidents/live']));
+    assert.ok(reads.every(call => call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
+    assert.equal(await page.$eval('.coverage', el => el.textContent.includes('Μη διαθέσιμο')), true);
+    await clickText('.item-row', 'Βάρδια χωρίς check-in');
+    await waitText('.supervisor h1', sites[1].name);
+    await page.goBack();
+    await waitText('.supervisor h1', 'Τώρα');
+
+    await selectTab('incidents');
+    await waitText('.supervisor h1', 'Συμβάντα');
+    await verifyLayout(390);
+    await save('Incidents');
+    await clickText('.pill', 'Όλα');
+    await waitText('.supervisor .item-row', closed.reference);
+    await clickText('.pill', 'Κλειστά');
+    assert.equal(await page.$('.supervisor .panic-card'), null);
+    await clickText('.item-row', closed.reference);
+    await waitText('.supervisor .timeline', 'Επόπτης δοκιμής');
+    await page.reload();
+    await waitText('.supervisor h1', closed.reference);
+    assert.ok(calls.some(call => call.endpoint === '/incidents/history' && call.query.includes('date=' + day)));
+
+    await page.$eval('.tab[href="#supervisor/team"]', el => el.focus());
+    await page.keyboard.press('Enter');
+    await waitText('.supervisor h1', 'Ομάδα');
+    await verifyLayout(390);
+    await save('Team');
+    await clickText('.more', 'Άλλοι');
+    assert.equal((await page.$$('.person-row')).length, 5);
+    await clickText('.pill', 'Εκκρεμότητες');
+    await waitText('.person-row', guards[4]);
+    assert.deepEqual(await page.$$eval('a[href^="tel:"]', links => links.map(link => link.getAttribute('href'))), ['tel:+12025550104']);
+    await page.$eval('a[href^="tel:"]', link => link.addEventListener('click', event => {
+      event.preventDefault();
+      document.body.dataset.dialTarget = link.getAttribute('href');
+    }));
+    await page.tap('a[href^="tel:"]');
+    assert.equal(await page.$eval('body', el => el.dataset.dialTarget), 'tel:+12025550104');
+
+    await selectTab('sites');
+    await waitText('.supervisor h1', 'Φυλάξεις');
+    await verifyLayout(390);
+    await save('Sites');
+    assert.equal((await page.$$('.site-card')).length, 3);
+    await verifyLayout(320);
+    for (const key of ['now', 'incidents', 'team', 'sites']) {
+      await selectTab(key);
+      await verifyLayout(320);
+    }
+    await selectTab('now');
+    failed = '/incidents/live';
+    await page.evaluate(() => { window.refreshSupervisor(); });
+    await waitText('.supervisor .notice', 'Ανοιχτά συμβάντα');
+    await waitText('.supervisor .panic-card', 'Panic Alert');
+    failed = null;
+    scenario = 'quiet';
+    await clickText('.notice button', 'Επανάληψη');
+    await waitText('.supervisor .quiet-box', 'Καμία καταγεγραμμένη εκκρεμότητα');
+    scenario = 'empty';
+    await page.evaluate(() => { window.refreshSupervisor(); });
+    await selectTab('sites');
+    await waitText('.supervisor .empty', 'Δεν υπάρχουν επιλέξιμες φυλάξεις.');
+
+    scenario = 'active';
+    await page.evaluate(() => { window.refreshSupervisor(); });
+    await waitText('.site-card', 'Κεντρική Είσοδος');
+    const holdCurrentDuty = async () => {
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      holdDuty = {promise: held};
+      const arrived = page.waitForRequest(request => new URL(request.url()).pathname === '/guards/active');
+      await page.evaluate(() => { window.refreshSupervisor(); });
+      await arrived;
+      return release;
+    };
+    let release = await holdCurrentDuty();
+    mode = 'other';
+    release();
+    await waitText('.supervisor .empty', 'εξουσιοδοτημένους λογαριασμούς');
+    assert.equal(await page.$('.site-card'), null);
+    mode = 'demo';
+    await page.reload();
+    await waitText('.site-card', 'Κεντρική Είσοδος');
+    release = await holdCurrentDuty();
+    const otherTab = await browser.newPage();
+    await otherTab.goto(origin + '/');
+    await otherTab.evaluate(() => localStorage.removeItem('aegis-current-user'));
+    await waitText('.supervisor .empty', 'εξουσιοδοτημένους λογαριασμούς');
+    release();
+    assert.equal(await page.$('.site-card'), null);
+    assert.ok(releaseDuty);
+    await otherTab.close();
+
+    await page.reload();
+    await waitText('.site-card', 'Κεντρική Είσοδος');
+    mode = 'expired';
+    await page.evaluate(() => { window.refreshSupervisor(); });
+    await waitText('.login-error', 'session is no longer active');
+    assert.equal(await page.$('.site-card'), null);
+
+    for (const denied of ['other', 'limited', 'preview']) {
+      mode = denied;
+      const start = calls.length;
+      await page.goto(origin + '/#supervisor/sites/1');
+      await page.reload();
+      await waitText('.supervisor .empty', 'εξουσιοδοτημένους λογαριασμούς');
+      assert.ok(calls.slice(start).every(call => ['/auth/context', '/admin/heartbeat'].includes(call.endpoint)));
+      assert.equal(await page.$('.supervisor .tabs'), null);
+    }
+    mode = 'demo';
+    for (const width of [320, 1440]) {
+      await page.setViewport({width, height: 840});
+      await page.goto(origin + '/');
+      await waitText('.supervisor-entry', 'Προβολή Επόπτη');
+      assert.ok(await page.$('.dashboard-overview'));
+      assert.equal(await page.$('.supervisor'), null);
+    }
+    await page.click('.supervisor-entry');
+    await waitText('.supervisor h1', 'Τώρα');
+    await page.click('.dashboard-return');
+    await page.waitForSelector('.dashboard-overview');
+    assert.deepEqual(errors, []);
+    assert.deepEqual(external, []);
+  } finally {
+    await browser?.close();
+    await server.close();
+    rmSync(cacheDir, {recursive: true, force: true});
+  }
+});
