@@ -11,12 +11,12 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: "pages"
-  cancel-in-progress: true
-
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: "pages"
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -39,7 +39,10 @@ jobs:
         run: npm test
 
       - name: Build
-        run: VITE_APP_BUILD=${{ github.run_number }} npm run build
+        env:
+          VITE_APP_BUILD: ${{ github.run_number }}
+          VITE_SUPERVISOR_DEMO_PREVIEW: ${{ vars.AEGIS_SUPERVISOR_DEMO_PREVIEW || 'false' }}
+        run: npm run build
 
       
       - name: Upload artifact
