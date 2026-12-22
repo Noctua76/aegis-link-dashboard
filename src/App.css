@@ -1039,6 +1039,32 @@
   cursor:pointer;
 }
 
+.supervisor-launch-choices {
+  display: grid;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.supervisor-launch-choices a {
+  padding: 14px;
+  border: 1px solid #536474;
+  border-radius: 10px;
+  color: #fff;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.supervisor-launch-choices a:first-child {
+  background: #88ccfa;
+  border-color: #88ccfa;
+  color: #111820;
+}
+
+.supervisor-launch-choices a:focus-visible {
+  outline: 2px solid #88ccfa;
+  outline-offset: 3px;
+}
+
 .login-error{
   color:#ff5d5d;
   font-size:14px;

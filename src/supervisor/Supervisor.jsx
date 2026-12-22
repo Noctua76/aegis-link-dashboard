@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {guardPhone, makeSupervisorView, siteClock, supervisorLink, supervisorRoute, tabs, unavailable} from './model.js';
+import {fullDashboardLink} from './launch.js';
 import {useSupervisor} from './useSupervisor.js';
 import './Supervisor.css';
 
@@ -166,7 +167,7 @@ function IncidentDetail({row, zone, headingRef, openFullIncidents}) {
     {timeline.length ? <ol className="supervisor-timeline">{timeline.map(([at, event]) => <li key={event}>
       <time dateTime={at}>{siteClock(at, zone)}</time><span>{event}</span>
     </li>)}</ol> : <p className="supervisor-empty">{unavailable}</p>}
-    <a className="supervisor-site-link" href="#" onClick={openFullIncidents}>Live Incidents στο πλήρες Dashboard <Arrow/></a>
+    <a className="supervisor-site-link" href={fullDashboardLink} onClick={openFullIncidents}>Live Incidents στο πλήρες Dashboard <Arrow/></a>
   </>;
 }
 
@@ -231,7 +232,7 @@ function SessionMessage({gate, refresh}) {
   </div>;
 }
 
-export default function Supervisor({session, hash, openFullIncidents}) {
+export default function Supervisor({session, hash, returnToDashboard, openFullIncidents}) {
   const route = supervisorRoute(hash);
   const [filter, setFilter] = useState('open');
   const [pagination, setPagination] = useState(null);
@@ -278,7 +279,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
       <header className="supervisor-app-header">
         {id ? <a className="supervisor-back" href={supervisorLink(tab)}><Arrow back/>{tab === 'sites' ? 'Φυλάξεις' : 'Συμβάντα'}</a>
           : <a className="supervisor-brand" href={supervisorLink()}>Aegis Link</a>}
-        <a className="supervisor-dashboard-return" href="#">
+        <a className="supervisor-dashboard-return" href={fullDashboardLink} onClick={returnToDashboard}>
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
       </header>
@@ -309,7 +310,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
                 {closed?.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)}
                 {!closed?.length && <p className="supervisor-empty" role="status">{!historyReady ? 'Φόρτωση ιστορικού…'
                   : !history || !view.current.length || history.partial ? unavailable : 'Δεν υπάρχουν κλειστά συμβάντα στην τρέχουσα βάρδια.'}</p>}
-                {history?.partial && <p className="supervisor-updated">Μερικά αποτελέσματα · <a href="#" onClick={openFullIncidents}>Πλήρες ιστορικό στο Dashboard</a></p>}
+                {history?.partial && <p className="supervisor-updated">Μερικά αποτελέσματα · <a href={fullDashboardLink} onClick={openFullIncidents}>Πλήρες ιστορικό στο Dashboard</a></p>}
               </>}
             </>)}
             <LatestRefresh {...{resources, zone}}/>

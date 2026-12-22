@@ -30,6 +30,7 @@ import Analytics from "./pages/Analytics";
 import Companies from "./pages/Companies";
 import DemoGuidance from "./components/DemoGuidance";
 import {authorizationIdentity, canOpenSupervisor, supervisorLink} from "./supervisor/model";
+import {fullDashboardLink, useSupervisorLaunch} from "./supervisor/launch";
 import { formatDateTime } from "./utils/dateTime";
 import { formatHealthTime, hasCurrentHealthError } from "./utils/systemStatus";
 import { API_BASE_URL } from "./config/api";
@@ -724,7 +725,13 @@ setCurrentUser(loginData);
 
 const overviewReady = authorizationReady && !tenantContextBusy &&
   hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
-const overview = useDashboardOverview(API_BASE_URL, currentUser, overviewReady && !supervisorRequested, pollingCapabilities);
+const supervisorAuthorized = supervisorPreviewEnabled && overviewReady &&
+  canOpenSupervisor(verifiedWorkspaceSession.current?.user) && canOpenSupervisor(currentUser.user);
+const {showChoice, openingSupervisor, rememberView} = useSupervisorLaunch({
+  session: currentUser, ready: supervisorPreviewEnabled && overviewReady, authorized: supervisorAuthorized, hash,
+});
+const overview = useDashboardOverview(API_BASE_URL, currentUser,
+  overviewReady && !supervisorRequested && !showChoice && !openingSupervisor, pollingCapabilities);
 
 const [incidentTimeline, setIncidentTimeline] = useState({
   status: "normal",
@@ -1364,14 +1371,34 @@ if (!authorizationReady) {
   );
 }
 
-const supervisorAuthorized = supervisorPreviewEnabled && overviewReady &&
-  canOpenSupervisor(verifiedWorkspaceSession.current?.user) && canOpenSupervisor(currentUser.user);
+if (showChoice) {
+  return (
+    <main className="login-screen">
+      <div className="login-card">
+        <img src={aegisLogo} alt="Aegis Link Logo" className="login-logo" />
+        <h1>Αρχική προβολή</h1>
+        <div className="supervisor-launch-choices">
+          <a href={supervisorLink()} onClick={() => rememberView("supervisor")}>Προβολή Επόπτη</a>
+          <a href={fullDashboardLink} onClick={() => rememberView("dashboard")}>Πλήρες Dashboard</a>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+if (openingSupervisor) {
+  return <div className="login-screen"><p role="status">Φόρτωση Προβολής Επόπτη…</p></div>;
+}
 
 if (supervisorRequested) {
   return <Suspense fallback={<div className="login-screen"><p role="status">Φόρτωση Προβολής Επόπτη…</p></div>}>
     <Supervisor key={supervisorAuthorized ? authorizationIdentity(currentUser.user) : "denied"}
       session={supervisorAuthorized ? currentUser : null} hash={hash}
-      openFullIncidents={() => setActiveMenu("Live Incidents")} />
+      returnToDashboard={() => rememberView("dashboard")}
+      openFullIncidents={() => {
+        rememberView("dashboard");
+        setActiveMenu("Live Incidents");
+      }} />
   </Suspense>;
 }
 
@@ -1405,7 +1432,8 @@ if (menuItems.length === 0) {
         }}
       >
         <div className="sidebar-brand">
-          {supervisorAuthorized && <a className="supervisor-entry" href={supervisorLink()}>Προβολή Επόπτη</a>}
+          {supervisorAuthorized && <a className="supervisor-entry" href={supervisorLink()}
+            onClick={() => rememberView("supervisor")}>Προβολή Επόπτη</a>}
           <button className="logout-button" onClick={handleLogout}>
   Logout
 </button>

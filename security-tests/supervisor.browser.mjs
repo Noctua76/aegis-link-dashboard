@@ -38,6 +38,15 @@ const autoResetAt = Date.parse(now) + 2 * 60_000;
 const closed = makeIncident(21, 'resolved', sites[2], {
   reference: 'Συνθετικό κλειστό συμβάν', resolved_at: now, resolution: {approved_by: 'Επόπτης δοκιμής'},
 });
+const phones = [
+  {width: 412, standalone: 'display-mode',
+    userAgent: 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36'},
+  {width: 390, standalone: 'navigator',
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1'},
+];
+const choice = '.supervisor-launch-choices';
+const supervisorCard = '.supervisor-panic-card';
+const fullDashboard = '.dashboard-overview';
 
 test('Supervisor compares the incident lifecycle, warns before stale data and keeps synthetic reads scoped', {timeout: 100000}, async () => {
   const cacheDir = mkdtempSync(join(tmpdir(), 'aegis-supervisor-browser-'));
@@ -70,8 +79,10 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       if (restoreSession) {
         const session = JSON.stringify({session_token: 'SYNTHETIC-DEMO', user: {username: 'synthetic.supervisor'}});
         localStorage.setItem('aegis-current-user', session);
+        localStorage.setItem('aegis-active-menu', 'Dashboard');
+      } else if (!localStorage.getItem('aegis-active-menu')) {
+        localStorage.setItem('aegis-active-menu', 'Analytics');
       }
-      localStorage.setItem('aegis-active-menu', restoreSession ? 'Dashboard' : 'Analytics');
       const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
       const controlled = new Map();
       let nextId = 0;
@@ -108,8 +119,10 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       const effectiveCompanyId = effectiveIsDemo ? 1 : 2;
       const tenantContextActive = enteredDemo || awayFromDemo;
       const companyName = id => id === 1 ? 'Aegis Link Demo Environment' : 'Other tenant';
+      const secondAccount = mode === 'second-demo';
+      const userId = secondAccount ? 2 : 1;
       const user = {
-        username: owner ? 'synthetic.owner' : 'synthetic.supervisor',
+        username: owner ? 'synthetic.owner' : secondAccount ? 'synthetic.second' : 'synthetic.supervisor',
         role: owner ? 'system_owner' : 'supervisor', is_system_owner: owner,
         company_id: companyId, company_name: companyName(companyId), company_status: 'active',
         tenant_type: homeIsDemo && mode !== 'owner-untyped' ? 'demo' : 'customer',
@@ -120,14 +133,14 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       if (endpoint === '/auth/login') {
         const form = JSON.parse(request.postData() || '{}');
         if (form.username === user.username && form.password === 'fixture-password') {
-          data = {status: 'ok', session: {token: 'SYNTHETIC-DEMO'}, user: {...user, id: 1}};
+          data = {status: 'ok', session: {token: secondAccount ? 'SYNTHETIC-DEMO-2' : 'SYNTHETIC-DEMO'}, user: {...user, id: userId}};
         } else {
           status = 401;
           data = {message: 'Invalid synthetic credentials'};
         }
       }
       if (endpoint === '/auth/context') data = {auth: {
-        ...user, user_id: 1, session_id: 4,
+        ...user, user_id: userId, session_id: secondAccount ? 5 : 4,
         actor_company_id: companyId, actor_company_name: companyName(companyId),
         effective_company_id: effectiveCompanyId, effective_company_name: companyName(effectiveCompanyId),
         tenant_context_active: tenantContextActive,
@@ -179,6 +192,32 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       browserPage.on('pageerror', error => errors.push(error.message));
       await browserPage.setRequestInterception(true);
       browserPage.on('request', respond);
+    };
+    const signIn = async (browserPage, username) => {
+      await browserPage.locator('input[placeholder="Username"]').fill(username);
+      await browserPage.locator('input[placeholder="Password"]').fill('fixture-password');
+      await browserPage.locator('.login-form button[type=submit]').click();
+    };
+    const mobilePage = async (context, phone, {restoreSession = false, standalone = false} = {}) => {
+      const mobile = await context.newPage();
+      await mobile.setUserAgent(phone.userAgent);
+      await mobile.setViewport({width: phone.width, height: 840, isMobile: true, hasTouch: true});
+      await preparePage(mobile, restoreSession);
+      if (standalone) {
+        await mobile.evaluateOnNewDocument(kind => {
+          if (kind === 'navigator') {
+            Object.defineProperty(navigator, 'standalone', {value: true});
+          } else {
+            const matchMedia = window.matchMedia.bind(window);
+            window.matchMedia = query => {
+              const media = matchMedia(query);
+              if (query === '(display-mode: standalone)') Object.defineProperty(media, 'matches', {value: true});
+              return media;
+            };
+          }
+        }, phone.standalone);
+      }
+      return mobile;
     };
     await preparePage(page);
     const selectTab = async key => {
@@ -452,7 +491,7 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     mode = 'demo';
     for (const width of [320, 390, 1440]) {
       await page.setViewport({width, height: 840, isMobile: width < 500, hasTouch: width < 500});
-      await page.goto(origin + '/');
+      await page.goto(origin + '/?default-width=' + width + (width < 500 ? '#dashboard' : ''));
       await waitText('.supervisor-entry', 'Προβολή Επόπτη');
       assert.ok(await page.$('.dashboard-overview'));
       assert.equal(await page.$('.supervisor'), null);
@@ -466,13 +505,12 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     const ownerContext = await browser.createBrowserContext();
     const ownerPage = await ownerContext.newPage();
     await preparePage(ownerPage, false);
-    await ownerPage.setViewport({width: 390, height: 840, isMobile: true, hasTouch: true});
+    await ownerPage.setViewport({width: 1440, height: 900});
     const ownerStart = calls.length;
     await ownerPage.goto(origin + '/');
-    await ownerPage.locator('input[placeholder="Username"]').fill('synthetic.owner');
-    await ownerPage.locator('input[placeholder="Password"]').fill('fixture-password');
-    await ownerPage.locator('.login-form button[type=submit]').click();
-    await ownerPage.waitForSelector('.dashboard-overview');
+    await signIn(ownerPage, 'synthetic.owner');
+    await ownerPage.waitForSelector(fullDashboard);
+    assert.equal(await ownerPage.$(choice), null);
     assert.equal(await ownerPage.$('.supervisor'), null);
     assert.equal(await ownerPage.$eval('.supervisor-entry', link => link.textContent), 'Προβολή Επόπτη');
     await ownerPage.locator('.supervisor-entry').click();
@@ -483,18 +521,94 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await ownerPage.reload();
     await ownerPage.waitForFunction(() =>
       document.querySelector('.supervisor-app-page > .supervisor-flag')?.textContent.includes('Σε εξέλιξη'));
+    await ownerPage.setViewport({width: 700, height: 900, hasTouch: true});
+    await ownerPage.goto(origin + '/?visit=narrow-desktop');
+    await ownerPage.waitForSelector(fullDashboard);
+    assert.equal(await ownerPage.$(choice), null);
     const ownerCalls = calls.slice(ownerStart);
     assert.equal(ownerCalls.filter(call => call.endpoint === '/auth/login').length, 1);
     assert.ok(ownerCalls.some(call => call.endpoint === '/incidents/workspace' && call.auth === 'Bearer SYNTHETIC-DEMO'));
     assert.ok(ownerCalls.every(call => !call.endpoint.startsWith('/admin/tenant-context/')));
     await ownerContext.close();
 
+    for (const phone of phones) {
+      mode = 'owner-home';
+      const phoneContext = await browser.createBrowserContext();
+      const mobile = await mobilePage(phoneContext, phone);
+      await mobile.goto(origin + '/');
+      await signIn(mobile, 'synthetic.owner');
+      await mobile.waitForSelector(choice);
+      assert.deepEqual(await mobile.$$eval(choice + ' a', links => links.map(link => link.textContent)),
+        ['Προβολή Επόπτη', 'Πλήρες Dashboard']);
+      await mobile.locator(choice + ' a[href="#dashboard"]').click();
+      await mobile.waitForSelector(fullDashboard);
+      await mobile.goto(origin + '/?visit=saved-dashboard');
+      await mobile.waitForSelector(fullDashboard);
+      assert.equal(await mobile.$(choice), null);
+
+      await mobile.goto(origin + '/?visit=deep-link#supervisor/incidents/' + open.id);
+      await mobile.waitForFunction(() =>
+        document.querySelector('.supervisor-app-page > .supervisor-flag')?.textContent.includes('Σε εξέλιξη'));
+      await mobile.goto(origin + '/?visit=after-deep-link');
+      await mobile.waitForSelector(fullDashboard);
+      await mobile.locator('.supervisor-entry').click();
+      await mobile.waitForSelector(supervisorCard);
+      await mobile.goto(origin + '/?visit=saved-supervisor');
+      await mobile.waitForSelector(supervisorCard);
+      await mobile.locator('.supervisor-dashboard-return').click();
+      await mobile.waitForSelector(fullDashboard);
+      await mobile.close();
+
+      const installed = await mobilePage(phoneContext, phone, {standalone: true});
+      await installed.goto(origin + '/');
+      await installed.waitForSelector(supervisorCard);
+      assert.equal(await installed.$(choice), null);
+      await installed.locator('.supervisor-dashboard-return').click();
+      await installed.waitForSelector(fullDashboard);
+      await installed.reload();
+      await installed.waitForSelector(fullDashboard);
+      assert.equal(new URL(installed.url()).hash, '#dashboard');
+
+      mode = 'expired';
+      await installed.goto(origin + '/?visit=expired-standalone');
+      await installed.waitForSelector('.login-error');
+      assert.equal(await installed.$('.supervisor'), null);
+      mode = 'owner-home';
+      await signIn(installed, 'synthetic.owner');
+      await installed.waitForSelector(supervisorCard);
+      assert.equal(await installed.$(choice), null);
+      await installed.close();
+
+      const second = await mobilePage(phoneContext, phone);
+      await second.goto(origin + '/?visit=switch-account#dashboard');
+      await second.locator('.logout-button').click();
+      await second.waitForSelector('input[placeholder="Username"]');
+      mode = 'second-demo';
+      await second.goto(origin + '/?visit=another-account');
+      await signIn(second, 'synthetic.second');
+      await second.waitForSelector(choice);
+      await second.locator(choice + ' a[href="#supervisor/now"]').click();
+      await second.waitForSelector(supervisorCard);
+      await second.goto(origin + '/?visit=second-account-saved');
+      await second.waitForSelector(supervisorCard);
+      await phoneContext.close();
+
+      mode = 'preview';
+      const previewContext = await browser.createBrowserContext();
+      const preview = await mobilePage(previewContext, phone, {restoreSession: true, standalone: true});
+      await preview.goto(origin + '/');
+      await preview.waitForSelector(fullDashboard);
+      assert.equal(await preview.$(choice), null);
+      assert.equal(await preview.$('.supervisor-entry'), null);
+      await previewContext.close();
+    }
+
     mode = 'owner-entered-demo';
     await page.goto(origin + '/#supervisor/now');
     await page.reload();
     await waitText('.supervisor-panic-card', 'Panic Alert');
     assert.ok(calls.filter(call => call.endpoint.startsWith('/incidents/')).every(call =>
-      call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
+      call.method === 'GET' && ['Bearer SYNTHETIC-DEMO', 'Bearer SYNTHETIC-DEMO-2'].includes(call.auth)));
     assert.equal(calls.some(call => ['/alert','/incidents/live'].includes(call.endpoint) || call.endpoint.startsWith('/notify')), false);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
