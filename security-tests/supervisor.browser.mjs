@@ -65,11 +65,13 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       }
     };
     let holdDuty, releaseDuty;
-    const setSession = expectedOrigin => {
+    const setupSession = (expectedOrigin, restoreSession) => {
       if (window !== window.top || location.origin !== expectedOrigin) return;
-      const session = JSON.stringify({session_token: 'SYNTHETIC-DEMO', user: {username: 'synthetic.supervisor'}});
-      localStorage.setItem('aegis-current-user', session);
-      localStorage.setItem('aegis-active-menu', 'Dashboard');
+      if (restoreSession) {
+        const session = JSON.stringify({session_token: 'SYNTHETIC-DEMO', user: {username: 'synthetic.supervisor'}});
+        localStorage.setItem('aegis-current-user', session);
+      }
+      localStorage.setItem('aegis-active-menu', restoreSession ? 'Dashboard' : 'Analytics');
       const set = window.setInterval.bind(window), clear = window.clearInterval.bind(window);
       const controlled = new Map();
       let nextId = 0;
@@ -97,15 +99,43 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       if (request.method() === 'OPTIONS') return request.respond({status: 204, headers});
       const endpoint = url.pathname;
       calls.push({endpoint, method: request.method(), query: url.search, auth: request.headers().authorization});
-      const companyId = mode === 'other' ? 2 : 1;
-      const name = mode === 'other' ? 'Other tenant' : 'Aegis Link Demo Environment';
+      const owner = mode.startsWith('owner-');
+      const enteredDemo = mode === 'owner-entered-demo';
+      const awayFromDemo = mode === 'owner-away';
+      const homeIsDemo = !['other', 'owner-other', 'owner-entered-demo', 'owner-mismatch'].includes(mode);
+      const effectiveIsDemo = !awayFromDemo && (homeIsDemo || enteredDemo || mode === 'owner-mismatch');
+      const companyId = homeIsDemo ? 1 : 2;
+      const effectiveCompanyId = effectiveIsDemo ? 1 : 2;
+      const tenantContextActive = enteredDemo || awayFromDemo;
+      const companyName = id => id === 1 ? 'Aegis Link Demo Environment' : 'Other tenant';
+      const user = {
+        username: owner ? 'synthetic.owner' : 'synthetic.supervisor',
+        role: owner ? 'system_owner' : 'supervisor', is_system_owner: owner,
+        company_id: companyId, company_name: companyName(companyId), company_status: 'active',
+        tenant_type: homeIsDemo && mode !== 'owner-untyped' ? 'demo' : 'customer',
+        access_mode: mode === 'preview' || mode === 'owner-preview' ? 'read_only' : 'standard',
+        permissions: owner ? ['*'] : mode === 'limited' ? ['dashboard.view'] : permissions,
+      };
       let data = {status: 'ok'}, status = failed.has(endpoint) ? 503 : 200;
+      if (endpoint === '/auth/login') {
+        const form = JSON.parse(request.postData() || '{}');
+        if (form.username === user.username && form.password === 'fixture-password') {
+          data = {status: 'ok', session: {token: 'SYNTHETIC-DEMO'}, user: {...user, id: 1}};
+        } else {
+          status = 401;
+          data = {message: 'Invalid synthetic credentials'};
+        }
+      }
       if (endpoint === '/auth/context') data = {auth: {
-        user_id: 1, session_id: 4, username: 'synthetic.supervisor', role: 'supervisor',
-        company_id: companyId, effective_company_id: companyId, company_name: name, effective_company_name: name,
-        tenant_type: mode === 'other' ? 'customer' : 'demo', company_status: 'active',
-        tenant_context_active: false, access_mode: mode === 'preview' ? 'read_only' : 'standard',
-        permissions: mode === 'limited' ? ['dashboard.view'] : permissions,
+        ...user, user_id: 1, session_id: 4,
+        actor_company_id: companyId, actor_company_name: companyName(companyId),
+        effective_company_id: effectiveCompanyId, effective_company_name: companyName(effectiveCompanyId),
+        tenant_context_active: tenantContextActive,
+        tenant_context_company_id: tenantContextActive ? effectiveCompanyId : null,
+        tenant_context_company_name: tenantContextActive ? companyName(effectiveCompanyId) : null,
+        tenant_context_company_status: tenantContextActive ? 'active' : null,
+        tenant_context_mode: tenantContextActive ? 'read_only' : null,
+        tenant_context_can_mutate: false,
       }};
       if (endpoint === '/auth/context' && mode === 'expired') {
         status = 401;
@@ -144,8 +174,8 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
         // A scoped request can be aborted while the test changes context.
       }
     };
-    const preparePage = async browserPage => {
-      await browserPage.evaluateOnNewDocument(setSession, origin);
+    const preparePage = async (browserPage, restoreSession = true) => {
+      await browserPage.evaluateOnNewDocument(setupSession, origin, restoreSession);
       browserPage.on('pageerror', error => errors.push(error.message));
       await browserPage.setRequestInterception(true);
       browserPage.on('request', respond);
@@ -408,7 +438,8 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
 
     for (const width of [320, 390]) {
       await page.setViewport({width, height: 840, isMobile: true, hasTouch: true});
-      for (const denied of ['other', 'limited', 'preview']) {
+      for (const denied of ['other', 'limited', 'preview', 'owner-other', 'owner-away',
+        'owner-mismatch', 'owner-untyped', 'owner-preview']) {
         mode = denied;
         const start = calls.length;
         await page.goto(origin + '/#supervisor/sites/1');
@@ -430,6 +461,38 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       await page.locator('.supervisor-dashboard-return').click();
       await page.waitForSelector('.dashboard-overview');
     }
+
+    mode = 'owner-home';
+    const ownerContext = await browser.createBrowserContext();
+    const ownerPage = await ownerContext.newPage();
+    await preparePage(ownerPage, false);
+    await ownerPage.setViewport({width: 390, height: 840, isMobile: true, hasTouch: true});
+    const ownerStart = calls.length;
+    await ownerPage.goto(origin + '/');
+    await ownerPage.locator('input[placeholder="Username"]').fill('synthetic.owner');
+    await ownerPage.locator('input[placeholder="Password"]').fill('fixture-password');
+    await ownerPage.locator('.login-form button[type=submit]').click();
+    await ownerPage.waitForSelector('.dashboard-overview');
+    assert.equal(await ownerPage.$('.supervisor'), null);
+    assert.equal(await ownerPage.$eval('.supervisor-entry', link => link.textContent), 'Προβολή Επόπτη');
+    await ownerPage.locator('.supervisor-entry').click();
+    await ownerPage.waitForSelector('.supervisor-panic-card');
+    await ownerPage.locator('.supervisor-dashboard-return').click();
+    await ownerPage.waitForSelector('.dashboard-overview');
+    await ownerPage.goto(origin + '/#supervisor/incidents/' + open.id);
+    await ownerPage.reload();
+    await ownerPage.waitForFunction(() =>
+      document.querySelector('.supervisor-app-page > .supervisor-flag')?.textContent.includes('Σε εξέλιξη'));
+    const ownerCalls = calls.slice(ownerStart);
+    assert.equal(ownerCalls.filter(call => call.endpoint === '/auth/login').length, 1);
+    assert.ok(ownerCalls.some(call => call.endpoint === '/incidents/workspace' && call.auth === 'Bearer SYNTHETIC-DEMO'));
+    assert.ok(ownerCalls.every(call => !call.endpoint.startsWith('/admin/tenant-context/')));
+    await ownerContext.close();
+
+    mode = 'owner-entered-demo';
+    await page.goto(origin + '/#supervisor/now');
+    await page.reload();
+    await waitText('.supervisor-panic-card', 'Panic Alert');
     assert.ok(calls.filter(call => call.endpoint.startsWith('/incidents/')).every(call =>
       call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
     assert.equal(calls.some(call => ['/alert','/incidents/live'].includes(call.endpoint) || call.endpoint.startsWith('/notify')), false);

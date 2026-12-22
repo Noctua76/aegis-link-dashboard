@@ -14,14 +14,16 @@ export function canOpenSupervisor(user) {
       !Array.isArray(user.permissions) ||
       !requiredPermissions.every(permission => hasDashboardPermission(user, permission))) return false;
 
-  if (isSystemOwner(user)) {
-    return user.tenant_context_active === true && user.tenant_context_company_name === demoName &&
-      ['active', 'pilot'].includes(user.tenant_context_company_status) &&
-      id(user.tenant_context_company_id) === id(user.effective_company_id);
+  if (user.tenant_context_active === false) {
+    return user.company_name === demoName && user.tenant_type === 'demo' &&
+      ['active', 'pilot'].includes(user.company_status) &&
+      id(user.company_id) === id(user.effective_company_id);
   }
-  return !user.tenant_context_active && user.tenant_type === 'demo' &&
-    ['active', 'pilot'].includes(user.company_status) &&
-    id(user.company_id) === id(user.effective_company_id);
+
+  return isSystemOwner(user) &&
+    user.tenant_context_active === true && user.tenant_context_company_name === demoName &&
+    ['active', 'pilot'].includes(user.tenant_context_company_status) &&
+    id(user.tenant_context_company_id) === id(user.effective_company_id);
 }
 
 export const authorizationIdentity = user => JSON.stringify([
