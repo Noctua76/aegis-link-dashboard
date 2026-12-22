@@ -98,17 +98,27 @@ function PersonRow({person, contacts, guards, zone}) {
   </div>;
 }
 
+function IncidentPagination({page, setOffset}) {
+  if (!page || (page.previous === null && page.next === null)) return null;
+  return <nav className="supervisor-pills" aria-label="Σελίδες συμβάντων">
+    <button className="supervisor-pill" type="button" disabled={page.previous === null}
+      onClick={() => setOffset(page.previous)}>Προηγούμενη</button>
+    <button className="supervisor-pill" type="button" disabled={page.next === null}
+      onClick={() => setOffset(page.next)}>Επόμενη</button>
+  </nav>;
+}
+
 function SiteCard({site}) {
   return <article className="supervisor-site-card">
     <div className="supervisor-site-title"><h2>{site.name}</h2><span className="supervisor-site-stat">Απαιτούμενες θέσεις · {unavailable}</span></div>
     <p>Φύλακες σε υπηρεσία · {site.dutyCount ?? unavailable}</p>
     <p className={site.patrols?.length ? 'supervisor-warning' : ''}>Εκκρεμείς περιπολίες · {site.patrols?.length ?? unavailable}</p>
-    <p className={site.open?.length ? 'supervisor-urgent' : ''}>Ανοιχτά συμβάντα · {site.openComplete ? site.open.length : unavailable}</p>
+    <p className={site.openCount > 0 ? 'supervisor-urgent' : ''}>Ανοιχτά συμβάντα · {site.openCount ?? unavailable}</p>
     <a className="supervisor-site-link" href={supervisorLink('sites', site.siteId)}>Στοιχεία φύλαξης <Arrow/></a>
   </article>;
 }
 
-function SiteDetail({site, view, resources, headingRef, section}) {
+function SiteDetail({site, view, resources, headingRef, section, setOffset}) {
   return <>
     <Title headingRef={headingRef} name={site.name} subtitle={site.location}/>
     <dl className="supervisor-info">
@@ -132,7 +142,8 @@ function SiteDetail({site, view, resources, headingRef, section}) {
           status={patrolStatus[row.status]}/>)}
     <h2 className="supervisor-section-title" data-current-section={section === 'incidents' ? '' : undefined} tabIndex={-1}>Ανοιχτά συμβάντα</h2>
     {site.open?.map(row => <IncidentCard key={row.id} row={row} zone={view.zone}/>)}
-    {!site.open?.length && <p className="supervisor-empty">{site.openComplete ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>}
+    {!site.open?.length && <p className="supervisor-empty">{site.openCount === 0 ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : view.incidentPage ? 'Δεν υπάρχουν συμβάντα σε αυτή τη σελίδα.' : unavailable}</p>}
+    <IncidentPagination page={view.incidentPage} setOffset={setOffset}/>
   </>;
 }
 
@@ -163,11 +174,12 @@ function Overview({view, resources, headingRef, subtitle}) {
   const patrols = view.sites.flatMap(site => (site.patrols || []).map(row => ({...row, site})));
   const noSites = resources.sites?.data && !view.sites.length;
   const complete = view.open && !noSites && resources.shifts?.data && view.sites.every(site => site.patrols !== null);
-  const total = (view.open?.length || 0) + view.pending.length + patrols.length;
+  const total = (view.incidentPage?.counts.total ?? 0) + view.pending.length + patrols.length;
   return <>
     <Title headingRef={headingRef} name="Τώρα" subtitle={subtitle}/>
     <div className="supervisor-section-heading"><h2>Χρειάζονται ενέργεια</h2>{complete && <span>{total} εκκρεμότητες</span>}</div>
     {view.open?.map(row => <IncidentCard key={row.id} row={row} zone={view.zone}/>)}
+    {view.incidentPage?.next != null && <a className="supervisor-site-link" href={supervisorLink('incidents')}>Όλα τα ανοιχτά συμβάντα <Arrow/></a>}
     {view.pending.map(row => <Row key={row.shift_key} name="Βάρδια χωρίς check-in"
       description={row.site_name + ' · Έναρξη ' + siteClock(row.shift_start_at, view.zone)}
       href={supervisorLink('sites', row.site_id, 'checkins')}/>)}
@@ -222,19 +234,26 @@ function SessionMessage({gate, refresh}) {
 export default function Supervisor({session, hash, openFullIncidents}) {
   const route = supervisorRoute(hash);
   const [filter, setFilter] = useState('open');
+  const [pagination, setPagination] = useState(null);
   const headingRef = useRef(null);
   const scroller = useRef(null);
   const {tab, id, section} = route;
-  const includeHistory = tab === 'incidents' && (filter !== 'open' || Boolean(id));
-  const snapshot = useSupervisor(session, {includeHistory, focus: tab === 'incidents' ? id : null});
-  const {resources, gate, refresh} = snapshot;
+  const focus = tab === 'incidents' ? id : null;
+  const siteFilter = tab === 'sites' ? id || '' : '';
+  const pageKey = tab + ':' + siteFilter;
+  const paginate = !focus && (tab === 'incidents' || Boolean(siteFilter));
+  const offset = paginate && pagination?.key === pageKey ? pagination.offset : 0;
+  const setOffset = value => setPagination({key: pageKey, offset: value});
+  const includeHistory = tab === 'incidents' && !id && filter !== 'open';
+  const snapshot = useSupervisor(session, {includeHistory, focus, site: siteFilter, offset});
+  const {resources, gate, refresh, openReady} = snapshot;
   const view = makeSupervisorView(resources);
-  const historyReady = snapshot.query?.includeHistory && snapshot.query.focus === id;
+  const historyReady = snapshot.query?.includeHistory;
   const history = historyReady ? resources.history?.data : null;
   const closed = history?.items.filter(row => view.current.some(shift =>
     String(shift.site_id) === String(row.site_id) && Date.parse(shift.shift_start_at) <= Date.parse(row.resolved_at) &&
     Date.parse(row.resolved_at) < Date.parse(shift.shift_end_at)));
-  const detail = (history?.focus?.id === id && history.focus) || view.open?.find(row => row.id === id);
+  const detail = view.incidentPage?.focus;
   const site = view.sites.find(row => row.siteId === id);
   const zone = view.zone || history?.timezone;
   const windows = [...new Set(view.current.map(row =>
@@ -253,7 +272,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
   }, [tab, id, section, gate, detailAvailable]);
 
   const focusedMissing = <><Title headingRef={headingRef} name={tab === 'sites' ? 'Φύλαξη' : 'Συμβάν'}/>
-    <p className="supervisor-empty" role="status">{tab === 'incidents' && !historyReady ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
+    <p className="supervisor-empty" role="status">{tab === 'incidents' && !openReady  ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
   return <div className="supervisor" lang="el">
     <div className="supervisor-shell">
       <header className="supervisor-app-header">
@@ -269,7 +288,7 @@ export default function Supervisor({session, hash, openFullIncidents}) {
           {gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
             {tab === 'now' && <Overview {...{view, resources, headingRef, subtitle}}/>}
             {tab === 'team' && <Team {...{view, resources, headingRef, subtitle}}/>}
-            {tab === 'sites' && (id ? site ? <SiteDetail {...{site, view, resources, headingRef, section}}/> : focusedMissing : <>
+            {tab === 'sites' && (id ? site ? <SiteDetail {...{site, view, resources, headingRef, section, setOffset}}/> : focusedMissing : <>
               <Title headingRef={headingRef} name="Φυλάξεις" subtitle={subtitle}/>
               {view.sites.map(row => <SiteCard key={row.siteId} site={row}/>)}
               {!view.sites.length && <p className="supervisor-empty">{resources.sites?.data ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.' : unavailable}</p>}
@@ -278,8 +297,13 @@ export default function Supervisor({session, hash, openFullIncidents}) {
               <Title headingRef={headingRef} name="Συμβάντα" subtitle={subtitle}/>
               <Filters options={[[ 'open', 'Ανοιχτά'], ['all', 'Όλα'], ['closed', 'Κλειστά']]}
                 selected={filter} onChange={setFilter}/>
-              {filter !== 'closed' && (view.open?.length ? view.open.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)
-                : <p className="supervisor-empty">{view.open ? 'Δεν υπάρχουν ανοιχτά συμβάντα.' : unavailable}</p>)}
+              {filter !== 'closed' && <>
+                {view.open?.length ? view.open.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)
+                  : <p className="supervisor-empty">{view.incidentPage?.total === 0 ? 'Δεν υπάρχουν ανοιχτά συμβάντα.'
+                    : view.incidentPage ? 'Δεν υπάρχουν συμβάντα σε αυτή τη σελίδα.'
+                      : openReady ? unavailable : 'Φόρτωση συμβάντων…'}</p>}
+                <IncidentPagination page={view.incidentPage} setOffset={setOffset}/>
+              </>}
               {filter !== 'open' && <>
                 {filter === 'all' && <h2 className="supervisor-subheading">Κλειστά</h2>}
                 {closed?.map(row => <IncidentCard key={row.id} row={row} zone={zone}/>)}

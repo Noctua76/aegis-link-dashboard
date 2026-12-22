@@ -57,7 +57,13 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     const calls = [], errors = [], external = [];
     let mode = 'demo', scenario = 'active';
     const failed = new Set();
-    let fixtureClock = Date.parse(now), persistedStatus = 'active', transitionCount = 0;
+    let fixtureClock = Date.parse(now), persistedStatus = 'active', transitionCount = 0, extraOpen = [];
+    const tickMonitor = () => {
+      if (persistedStatus === 'active' && fixtureClock >= autoResetAt) {
+        persistedStatus = 'in_progress';
+        transitionCount++;
+      }
+    };
     let holdDuty, releaseDuty;
     const setSession = expectedOrigin => {
       if (window !== window.top || location.origin !== expectedOrigin) return;
@@ -122,20 +128,14 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       }
       if (endpoint === '/guards') data.guards = guards.map((_, i) => ({id: i + 1, active: true, mobile_phone: '+1202555010' + i}));
       if (endpoint === '/patrols/sites') data.sites = scenario === 'active' ? patrolData : patrolData.map(row => ({...row, upcoming_patrols: []}));
-      if (endpoint === '/incidents/live') data = scenario === 'active' ? [{...open, status: persistedStatus}] : [];
       if (endpoint === '/incidents/history') data.history = fixturePage(url, [closed], sites);
-      if (endpoint === '/incidents/site-monitoring') {
-        // Mirror the production handler's ordering: advance an eligible record before reading the queue.
-        if (scenario === 'active' && persistedStatus === 'active' && fixtureClock >= autoResetAt) {
-          persistedStatus = 'in_progress';
-          transitionCount++;
-        }
-        const rows = scenario === 'active' ? [{...openWorkspace, status: persistedStatus}] : [];
+      if (endpoint === '/incidents/site-monitoring' || endpoint === '/incidents/workspace') {
+        const rows = scenario === 'active' ? [{...openWorkspace, status: persistedStatus}, ...extraOpen] : [];
         data = {status: 'ok', cards: [], open_incident_counts: {
           active: rows.filter(row => row.status === 'active').length,
           in_progress: rows.filter(row => row.status === 'in_progress').length,
         }};
-        if (url.searchParams.has('workspace')) data.workspace = fixturePage(url, rows, sites);
+        if (url.searchParams.has('workspace')) data.workspace = fixturePage(url, [...rows, closed], sites);
       }
       if (endpoint === '/dashboard/metrics') data = {activeIncidents: 1, alertsToday: 1, guardsOnDuty: 4};
       try {
@@ -189,7 +189,7 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await verifyLayout(390);
     const reads = calls.filter(call => !['/admin/heartbeat', '/auth/context'].includes(call.endpoint));
     assert.deepEqual(new Set(reads.map(call => call.endpoint)),
-      new Set(['/sites', '/guards/active', '/guards', '/guards/shifts/history', '/patrols/sites', '/incidents/live']));
+      new Set(['/sites', '/guards/active', '/guards', '/guards/shifts/history', '/patrols/sites', '/incidents/workspace']));
     assert.ok(reads.every(call => call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
     await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · Μη διαθέσιμο');
     await waitText('.supervisor-coverage', 'Φύλακες σε υπηρεσία · 4');
@@ -211,6 +211,7 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await page.reload();
     await waitText('.supervisor h1', closed.reference);
     assert.ok(calls.some(call => call.endpoint === '/incidents/history' && call.query.includes('date=' + day)));
+    assert.ok(calls.some(call => call.endpoint === '/incidents/workspace' && call.query.includes('focused_incident_id=21')));
 
     await page.$eval('.supervisor-tab[href="#supervisor/team"]', el => el.focus());
     await page.keyboard.press('Enter');
@@ -287,9 +288,13 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     fixtureClock = autoResetAt;
     await refreshAndWait();
     await waitText('.supervisor-app-page > .supervisor-flag', 'Ενεργό');
+    await full.evaluate(() => window.tickSupervisorFixture(5000));
+    await full.waitForNetworkIdle({idleTime:100});
+    await fullState('active');
     assert.equal(transitionCount, 0);
-    // Live Incidents performs its existing monitoring read, then Supervisor sees the persisted
-    // transition on its own next successful read.
+    // Only the simulated scheduler writes. Each view reads the same persisted state.
+    tickMonitor();
+    tickMonitor();
     await full.evaluate(() => window.tickSupervisorFixture(5000));
     await fullState('in_progress');
     await full.waitForSelector('.li-detail[data-status="in_progress"]');
@@ -305,6 +310,20 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     assert.equal(transitionCount, 1);
     await fullContext.close();
 
+    extraOpen = [makeIncident(18,'in_progress',sites[0]),makeIncident(19,'in_progress',sites[2])];
+    await selectTab('now');
+    await waitText('.supervisor-section-heading','5 εκκρεμότητες');
+    await selectTab('incidents');
+    await clickText('.supervisor-pill','Επόμενη');
+    await waitText('.supervisor-panic-card','SYN-18');
+    assert.equal(await page.$$('.supervisor-panic-card').then(cards=>cards.length),1);
+    await clickText('.supervisor-pill','Προηγούμενη');
+    await waitText('.supervisor-panic-card','Panic Alert');
+    await selectTab('sites');
+    await waitText('.supervisor-site-card','Ανοιχτά συμβάντα · 2');
+    extraOpen = [];
+    await refreshAndWait();
+
     for (const key of ['now', 'incidents', 'team', 'sites']) {
       await selectTab(key);
       await verifyLayout(320);
@@ -314,7 +333,7 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await verifyLayout(390);
     assert.equal(await page.$('.supervisor-refresh-warning'), null);
     await save('Current-390');
-    failed.add('/incidents/live');
+    failed.add('/incidents/workspace');
     await refreshAndWait();
     const warning = '.supervisor-refresh-warning';
     await waitText(warning, 'Ανοιχτά συμβάντα');
@@ -413,7 +432,7 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     }
     assert.ok(calls.filter(call => call.endpoint.startsWith('/incidents/')).every(call =>
       call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
-    assert.equal(calls.some(call => call.endpoint === '/alert' || call.endpoint.startsWith('/notify')), false);
+    assert.equal(calls.some(call => ['/alert','/incidents/live'].includes(call.endpoint) || call.endpoint.startsWith('/notify')), false);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
   } finally {

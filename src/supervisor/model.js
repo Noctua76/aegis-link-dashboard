@@ -52,12 +52,6 @@ export function siteClock(value, zone, withDate = false) {
   }
 }
 
-// The legacy Live feed carries a site name. Only an unambiguous exact match is displayed at site level.
-function incidentAtSite(row, sites) {
-  const matches = sites.filter(site => site.name === row.site_name);
-  return {...row, siteId: matches.length === 1 ? id(matches[0].id) : null};
-}
-
 export function currentShiftRows(data, now = Date.now()) {
   return data.shifts.filter(row => {
     const start = Date.parse(row.shift_start_at);
@@ -70,22 +64,14 @@ export function currentShiftRows(data, now = Date.now()) {
 
 const dutyKey = row => id(row.guard_id) + ':' + id(row.site_id);
 const onDutyCount = rows => rows && new Set(rows.map(row => id(row.guard_id))).size;
-const priorityRank = priority => ({critical: 0, high: 1, medium: 2, normal: 3, low: 4})[priority?.toLowerCase()] ?? 5;
-export const openIncidents = rows => rows
-  .filter(row => ['active', 'in_progress'].includes(row.status))
-  .map(row => ({id: id(row.id), reference: row.incident_ref, status: row.status, priority: row.priority,
-    site_name: row.site_name, guard_name: row.guard_name, triggered_at: row.trigger_time}))
-  .sort((a, b) => Number(a.status !== 'active') - Number(b.status !== 'active') ||
-    priorityRank(a.priority) - priorityRank(b.priority) || (Date.parse(b.triggered_at) || 0) - (Date.parse(a.triggered_at) || 0));
-
 export function makeSupervisorView(resources) {
   const sites = currentSites(resources.sites?.data);
   const eligible = sites.filter(site => site.status === 'active');
   const eligibleIds = new Set(eligible.map(site => id(site.id)));
   const shifts = resources.shifts?.data;
   const current = shifts ? currentShiftRows(shifts).filter(row => eligibleIds.has(id(row.site_id))) : [];
-  const incidentRows = resources.incidents?.data?.map(row => incidentAtSite(row, sites));
-  const open = incidentRows;
+  const incidentPage = resources.incidents?.data;
+  const open = incidentPage?.items;
   const dutyRows = resources.sites?.data && resources.duty?.data?.filter(row => row.guard_id && hasGuardOnDuty(row) && eligibleIds.has(id(row.site_id)));
   const dutyKeys = new Set(dutyRows?.map(dutyKey));
   const pending = current.filter(row => row.operational_status === 'no_guard' && !row.check_in_at && !row.check_in_time &&
@@ -133,15 +119,15 @@ export function makeSupervisorView(resources) {
       ? queue.filter(row => ['due_soon', 'overdue'].includes(row.status) && withinShift(row)) : null;
     return {
       ...site, siteId, shifts: siteShifts, patrols,
-      open: open?.filter(row => row.siteId === siteId),
-      openComplete: open?.every(row => row.siteId !== null) ?? false,
+      open: open?.filter(row => id(row.site_id) === siteId),
+      openCount: incidentPage ? incidentPage.site_counts[siteId] ?? 0 : null,
       pending: pending.filter(row => id(row.site_id) === siteId),
       dutyCount: onDutyCount(dutyRows?.filter(row => id(row.site_id) === siteId)),
     };
   });
 
-  return {sites: summaries, team: [...team.values()], guards, open,
-    pending, dutyCount: onDutyCount(dutyRows), zone: shifts?.timezone, current};
+  return {sites: summaries, team: [...team.values()], guards, open, incidentPage,
+    pending, dutyCount: onDutyCount(dutyRows), zone: shifts?.timezone || incidentPage?.timezone, current};
 }
 
 export function guardPhone(guard) {

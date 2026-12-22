@@ -1,8 +1,9 @@
 import {useEffect, useRef, useState} from 'react';
 import {API_BASE_URL} from '../config/api';
 import {getDashboardSessionToken, readDashboardSession} from '../utils/dashboardAuth.js';
-import {historySearch, defaultIncidentQuery, validIncidentPage} from '../utils/liveIncidents.js';
-import {authorizationIdentity, canOpenSupervisor, currentShiftRows, openIncidents} from './model.js';
+import {historySearch, workspaceSearch, defaultIncidentQuery, validIncidentPage} from '../utils/liveIncidents.js';
+import {normalizeOpenIncidentCounts} from '../utils/incidentAttention.js';
+import {authorizationIdentity, canOpenSupervisor, currentShiftRows} from './model.js';
 
 const storageKey = 'aegis-current-user';
 const refreshMs = 20_000;
@@ -37,16 +38,41 @@ function sameCompany(rows, auth) {
   return rows;
 }
 
-async function loadClosedHistory(get, shifts, focus) {
+async function loadOpenWorkspace(get, {site, offset, focus}) {
+  const search = workspaceSearch({...defaultIncidentQuery, site, offset, focus});
+  // The new route has no writer on any backend that exposes it.
+  const data = await get('/incidents/workspace' + search);
+  const page = data?.workspace;
+  if (data?.status !== 'ok' || !validIncidentPage(page) || page.offset !== offset ||
+      (page.focus && page.focus.id !== focus) ||
+      !page.items.every(row => ['active', 'in_progress'].includes(row.status) &&
+        /^[1-9]\d*$/.test(String(row.site_id)) && (!site || String(row.site_id) === site)) ||
+      !page.site_counts || typeof page.site_counts !== 'object' || Array.isArray(page.site_counts) ||
+      !Object.entries(page.site_counts).every(([key, count]) => /^[1-9]\d*$/.test(key) && Number.isSafeInteger(count) && count >= 0)) {
+    throw new RequestError();
+  }
+  const counts = normalizeOpenIncidentCounts(data.open_incident_counts);
+  if (page.total !== (site ? page.site_counts[site] ?? 0 : counts.total) ||
+      Object.values(page.site_counts).reduce((sum, count) => sum + count, 0) !== counts.total) {
+    throw new RequestError();
+  }
+  return {...page, counts};
+}
+
+function sameOpenQuery(left, right) {
+  return left?.focus === right.focus && left?.site === right.site && left?.offset === right.offset;
+}
+
+async function loadClosedHistory(get, shifts) {
   const validDay = day => /^\d{4}-\d{2}-\d{2}$/.test(day || '');
   if (!validDay(shifts.day)) throw new RequestError();
   const days = new Set([shifts.day, ...currentShiftRows(shifts).map(shift => shift.shift_date).filter(validDay)]);
   const pages = await Promise.all([...days].map(async date => {
-    const search = historySearch({...defaultIncidentQuery, date, focus});
+    const search = historySearch({...defaultIncidentQuery, date});
     return readHistory(await get('/incidents/history' + search + '&limit=50'));
   }));
   return {
-    items: pages.flatMap(page => page.items), focus: pages.find(page => page.focus)?.focus || null,
+    items: pages.flatMap(page => page.items),
     timezone: pages[0].timezone, partial: pages.some(page => page.next !== null),
   };
 }
@@ -66,13 +92,13 @@ function nextSnapshot(previous, results) {
   return resources;
 }
 
-export function useSupervisor(session, {includeHistory, focus}) {
+export function useSupervisor(session, {includeHistory, focus, site, offset}) {
   const token = getDashboardSessionToken(session);
   const scope = authorizationIdentity(session?.user);
   const [snapshot, setSnapshot] = useState(empty);
   const trigger = useRef(null);
-  const query = useRef({includeHistory, focus});
-  query.current = {includeHistory, focus};
+  const query = useRef({includeHistory, focus, site, offset});
+  query.current = {includeHistory, focus, site, offset};
 
   useEffect(() => {
     if (!token) return undefined;
@@ -131,10 +157,10 @@ export function useSupervisor(session, {includeHistory, focus}) {
           ['contacts', get('/guards').then(data => readArray(data, 'guards').map(({id, mobile_phone, phone, active}) =>
             ({id, mobile_phone, phone, active})))],
           ['patrols', get('/patrols/sites').then(data => readArray(data, 'sites'))],
-          ['incidents', get('/incidents/live').then(data => openIncidents(readArray(data)))],
+          ['incidents', loadOpenWorkspace(get, queryAtStart)],
         ];
         if (queryAtStart.includeHistory) {
-          work.push(['history', work[1][1].then(shifts => loadClosedHistory(get, shifts, queryAtStart.focus))]);
+          work.push(['history', work[1][1].then(shifts => loadClosedHistory(get, shifts))]);
         }
         const results = await Promise.all(work.map(async ([key, promise]) =>
           [key, await promise.then(value => ({status: 'fulfilled', value, at: Date.now()}), reason => ({status: 'rejected', reason}))]));
@@ -148,8 +174,8 @@ export function useSupervisor(session, {includeHistory, focus}) {
         }
         priorIdentity = identity;
         setSnapshot(previous => {
-          const compatible = previous.query?.focus === queryAtStart.focus ? previous.resources
-            : {...previous.resources, history: undefined};
+          const compatible = sameOpenQuery(previous.query, queryAtStart) ? previous.resources
+            : {...previous.resources, incidents: undefined};
           return {gate: 'ready', scope, resources: nextSnapshot(compatible, results), query: queryAtStart};
         });
       } catch (error) {
@@ -168,7 +194,7 @@ export function useSupervisor(session, {includeHistory, focus}) {
       } finally {
         if (inflight === controller) inflight = null;
         if (!disposed && query.current !== queryAtStart &&
-            (query.current.includeHistory !== queryAtStart.includeHistory || query.current.focus !== queryAtStart.focus)) load();
+            (query.current.includeHistory !== queryAtStart.includeHistory || !sameOpenQuery(queryAtStart, query.current))) load();
       }
     };
     const storageChanged = event => {
@@ -200,7 +226,12 @@ export function useSupervisor(session, {includeHistory, focus}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope, token]);
 
-  useEffect(() => { trigger.current?.(); }, [includeHistory, focus]);
+  useEffect(() => { trigger.current?.(); }, [includeHistory, focus, site, offset]);
   if (!token) return {gate: "denied", resources: {}};
-  return {...(snapshot.scope && snapshot.scope !== scope ? empty : snapshot), refresh: () => trigger.current?.()};
+  const available = snapshot.scope && snapshot.scope !== scope ? empty : snapshot;
+  const openReady = sameOpenQuery(available.query, query.current);
+  const resources = {...available.resources};
+  if (!openReady) delete resources.incidents;
+  if (!includeHistory) delete resources.history;
+  return {...available, resources, openReady, refresh: () => trigger.current?.()};
 }
