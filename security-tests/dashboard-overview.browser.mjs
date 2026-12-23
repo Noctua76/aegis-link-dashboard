@@ -16,11 +16,11 @@ const metricURL = '/dashboard/metrics';
 const sitesURL = '/sites';
 const authToken = 'SYNTHETIC-CONSOLE';
 const permissions = ['dashboard.view', 'sites.view', 'guards.view'];
-const fixtureSite = (id, name, location, status, on_duty, guards_assigned, active_guard, site_phone) =>
-  ({ id, name, location, status, on_duty, guards_assigned, active_guard, site_phone, company_id: 1 });
+const fixtureSite = (id, name, location, status, on_duty, guards_assigned, active_guard, site_phone, shift_schedule_status) =>
+  ({ id, name, location, status, on_duty, guards_assigned, active_guard, site_phone, shift_schedule_status, company_id: 1 });
 const sites = [
   fixtureSite(1, 'North Gate', 'Athens', 'active', 2, 4, 'Test Guard Alpha', '210 000 0001'),
-  fixtureSite(2, 'West Gate', 'Πειραιάς', 'active', 0, 3, 'No active guard', null),
+  fixtureSite(2, 'West Gate', 'Πειραιάς', 'active', 0, 3, 'No active guard', null, 'current'),
   fixtureSite(3, 'Warehouse Annex', 'Athens', 'inactive', 0, 1, 'Guarding suspended', null),
   fixtureSite(4, 'Archived Post', 'Athens', 'archived', 0, 0, null, null),
 ];
@@ -179,6 +179,7 @@ test('Operations Console on the real Dashboard: scoped polling, metrics, site co
     assert.equal(await page.$('[data-metric="activeIncidents"][data-tone]'), null);
     await waitText('.overview-stale', 'Showing last confirmed data');
     assert.deepEqual(await cardNames(), ['North Gate', 'West Gate', 'Warehouse Annex']);
+    await waitText('.overview-site--no-guard .overview-site-status', 'Shift schedule unavailable');
 
     metricStatus = 500;
     siteStatus = 200;
@@ -204,6 +205,28 @@ test('Operations Console on the real Dashboard: scoped polling, metrics, site co
     siteData = sites;
     await tick();
     await waitText('.overview-site-filters', 'All Sites · 3');
+
+    siteData = [
+      fixtureSite(1, 'Ekali Residence', 'Ekali', 'active', 1, 1, 'Synthetic Guard', null, 'current'),
+      fixtureSite(2, 'Asteras', 'Vouliagmeni', 'active', 0, 2, null, null, 'unconfigured'),
+      fixtureSite(3, 'Maritime', 'Kifissia', 'active', 0, 0, null, null, 'unconfigured'),
+      fixtureSite(4, 'Later Shift', 'Synthetic', 'active', 0, 1, null, null, 'outside'),
+      fixtureSite(5, 'Schedule unavailable', 'Synthetic', 'active', 0, 1, null, null),
+    ];
+    await tick();
+    await waitText('.overview-site-filters', 'All Sites · 5');
+    assert.deepEqual(await page.$$eval('.overview-site', cards => cards.map(card => [
+      card.querySelector('h3').textContent, card.querySelector('.overview-site-status').textContent,
+      ...[...card.querySelectorAll('.overview-site-numbers dd')].map(count => Number(count.textContent)),
+    ])), [
+      ['Ekali Residence', 'Guard on duty', 1, 1],
+      ['Asteras', 'Shift schedule not configured', 0, 2],
+      ['Maritime', 'No guards assigned · No shift schedule', 0, 0],
+      ['Later Shift', 'No shift scheduled now', 0, 1],
+      ['Schedule unavailable', 'Shift schedule unavailable', 0, 1],
+    ]);
+    await page.setViewport({width: 320, height: 844});
+    assert.ok(await page.$$eval('.overview-site-status', badges => badges.every(badge => badge.scrollWidth <= badge.clientWidth)));
 
     hold = true;
     const beforeHold = readCount();
@@ -249,7 +272,8 @@ test('Operations Console on the real Dashboard: scoped polling, metrics, site co
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     assert.ok(calls.filter(({ endpoint }) => [sitesURL, metricURL].includes(endpoint))
-      .every(call => call.method === 'GET' && call.token === 'Bearer ' + authToken && !call.query));
+      .every(call => call.method === 'GET' && call.token === 'Bearer ' + authToken &&
+        call.query === (call.endpoint === sitesURL ? '?include_shift_schedule=overview' : '')));
   } finally {
     release();
     await browser?.close();

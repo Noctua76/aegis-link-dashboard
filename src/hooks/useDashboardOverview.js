@@ -6,7 +6,7 @@ import { readOverviewMetrics, readOverviewSites } from '../utils/dashboardOvervi
 const REFRESH_MS = 15000;
 const TIMEOUT_MS = 10000;
 const METRICS = { path: '/dashboard/metrics', read: readOverviewMetrics };
-const SITES = { path: '/sites', read: readOverviewSites, retainOnFailure: true };
+const SITES = { path: '/sites?include_shift_schedule=overview', read: readOverviewSites, retainOnFailure: true };
 
 function useOverviewEndpoint(baseUrl, session, enabled, endpoint) {
   const scope = nyraScope(session);
