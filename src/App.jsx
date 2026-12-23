@@ -15,7 +15,7 @@ import { nyraScope } from './components/nyra/nyraLive.js';
 import { scopedReportRequest, startReportRefresh } from './utils/shiftReportRefresh.js';
 import { APP_VERSION, APP_BUILD } from "./config/version";
 import aegisLogo from "./assets/aegis-logo.png";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import "./App.css";
 import DashboardOverview from "./components/DashboardOverview";
 import { useDashboardOverview } from "./hooks/useDashboardOverview";
@@ -29,6 +29,8 @@ import AdminAuditLogs from "./pages/AdminAuditLogs";
 import Analytics from "./pages/Analytics";
 import Companies from "./pages/Companies";
 import DemoGuidance from "./components/DemoGuidance";
+import {authorizationIdentity, canOpenSupervisor, supervisorLink} from "./supervisor/model";
+import {fullDashboardLink, useSupervisorLaunch} from "./supervisor/launch";
 import { formatDateTime } from "./utils/dateTime";
 import { formatHealthTime, hasCurrentHealthError } from "./utils/systemStatus";
 import { API_BASE_URL } from "./config/api";
@@ -113,7 +115,17 @@ function SystemStatusCard({ item }) {
   );
 }
 
+const supervisorPreviewEnabled = import.meta.env.VITE_SUPERVISOR_DEMO_PREVIEW === "true";
+const Supervisor = supervisorPreviewEnabled ? lazy(() => import("./supervisor/Supervisor")) : null;
+const currentHash = () => window.location.hash;
+function subscribeToHash(update) {
+  window.addEventListener("hashchange", update);
+  return () => window.removeEventListener("hashchange", update);
+}
+
 function App() {
+  const hash = useSyncExternalStore(subscribeToHash, currentHash);
+  const supervisorRequested = supervisorPreviewEnabled && /^#supervisor(?:$|\/)/.test(hash);
   const [startupSession] = useState(() => readDashboardSession());
   const [onlineAdmins, setOnlineAdmins] = useState([]);
   const [
@@ -216,7 +228,7 @@ const hasPermission = (permission) =>
   authorizationReady && hasDashboardPermission(currentUser?.user, permission);
 const pollingCapabilities = getDashboardPollingCapabilities(
   currentUser?.user,
-  authorizationReady
+  authorizationReady && !supervisorRequested
 );
 
 const isReadOnlyAccess =
@@ -323,7 +335,7 @@ const [readOnlyNotice, setReadOnlyNotice] =
       );
     }
 
-    const scopedRequest = init.signal && (requestPath?.startsWith("/incidents/") ||
+    const scopedRequest = init.signal && (supervisorRequested || requestPath?.startsWith("/incidents/") ||
       ["/dashboard/metrics", "/sites", "/event-logs"].includes(requestPath));
     const requestScope = scopedRequest ? nyraScope(readDashboardSession()) : null;
     const response = await originalFetch.call(
@@ -416,7 +428,7 @@ const [readOnlyNotice, setReadOnlyNotice] =
   return () => {
     window.fetch = originalFetch;
   };
-}, [isReadOnlyAccess, isTenantReadOnly]);
+}, [isReadOnlyAccess, isTenantReadOnly, supervisorRequested]);
 
 useEffect(() => {
   if (
@@ -713,7 +725,13 @@ setCurrentUser(loginData);
 
 const overviewReady = authorizationReady && !tenantContextBusy &&
   hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
-const overview = useDashboardOverview(API_BASE_URL, currentUser, overviewReady, pollingCapabilities);
+const supervisorAuthorized = supervisorPreviewEnabled && overviewReady &&
+  canOpenSupervisor(verifiedWorkspaceSession.current?.user) && canOpenSupervisor(currentUser.user);
+const {showChoice, openingSupervisor, rememberView} = useSupervisorLaunch({
+  session: currentUser, ready: supervisorPreviewEnabled && overviewReady, authorized: supervisorAuthorized, hash,
+});
+const overview = useDashboardOverview(API_BASE_URL, currentUser,
+  overviewReady && !supervisorRequested && !showChoice && !openingSupervisor, pollingCapabilities);
 
 const [incidentTimeline, setIncidentTimeline] = useState({
   status: "normal",
@@ -904,7 +922,7 @@ const response = await fetch(
 
   return () => clearInterval(interval);
 
-}, [currentUser, authorizationReady]);
+}, [currentUser, authorizationReady, pollingCapabilities.dashboard]);
   useEffect(() => {
   if (!currentUser || !authorizationReady) return undefined;
   const sessionToken = getDashboardSessionToken(currentUser);
@@ -1053,7 +1071,7 @@ const res = await fetch(
   const interval = setInterval(loadIncidentTimeline, 5000);
 
   return () => clearInterval(interval);
-}, [currentUser, authorizationReady]);
+}, [currentUser, authorizationReady, pollingCapabilities.dashboard]);
 
 useEffect(() => {
   const token = getDashboardSessionToken(currentUser);
@@ -1164,7 +1182,7 @@ useEffect(() => {
   clearInterval(interval);
 };
 
-}, [currentUser, authorizationReady]);
+}, [currentUser, authorizationReady, pollingCapabilities.systemStatus]);
 const formatTimelineTime = (value) => {
   if (!value) return "-";
 
@@ -1353,6 +1371,37 @@ if (!authorizationReady) {
   );
 }
 
+if (showChoice) {
+  return (
+    <main className="login-screen">
+      <div className="login-card">
+        <img src={aegisLogo} alt="Aegis Link Logo" className="login-logo" />
+        <h1>Αρχική προβολή</h1>
+        <div className="supervisor-launch-choices">
+          <a href={supervisorLink()} onClick={() => rememberView("supervisor")}>Προβολή Επόπτη</a>
+          <a href={fullDashboardLink} onClick={() => rememberView("dashboard")}>Πλήρες Dashboard</a>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+if (openingSupervisor) {
+  return <div className="login-screen"><p role="status">Φόρτωση Προβολής Επόπτη…</p></div>;
+}
+
+if (supervisorRequested) {
+  return <Suspense fallback={<div className="login-screen"><p role="status">Φόρτωση Προβολής Επόπτη…</p></div>}>
+    <Supervisor key={supervisorAuthorized ? authorizationIdentity(currentUser.user) : "denied"}
+      session={supervisorAuthorized ? currentUser : null} hash={hash}
+      returnToDashboard={() => rememberView("dashboard")}
+      openFullIncidents={() => {
+        rememberView("dashboard");
+        setActiveMenu("Live Incidents");
+      }} />
+  </Suspense>;
+}
+
 if (menuItems.length === 0) {
   return (
     <div className="login-screen">
@@ -1383,6 +1432,8 @@ if (menuItems.length === 0) {
         }}
       >
         <div className="sidebar-brand">
+          {supervisorAuthorized && <a className="supervisor-entry" href={supervisorLink()}
+            onClick={() => rememberView("supervisor")}>Προβολή Επόπτη</a>}
           <button className="logout-button" onClick={handleLogout}>
   Logout
 </button>
