@@ -561,15 +561,12 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     }
     mode = 'demo';
     for (const width of [320, 390, 1440]) {
-      await page.setViewport({width, height: 840, isMobile: width < 500, hasTouch: width < 500});
-      await page.goto(origin + '/?default-width=' + width + (width < 500 ? '#dashboard' : ''));
-      await waitText('.supervisor-entry', 'Προβολή Επόπτη');
-      assert.ok(await page.$('.dashboard-overview'));
+      await page.setViewport({width, height: 840, hasTouch: width < 500});
+      await page.goto(origin + '/?desktop-width=' + width);
+      await page.waitForSelector(fullDashboard);
+      assert.equal(await page.$(choice), null);
       assert.equal(await page.$('.supervisor'), null);
-      await page.locator('.supervisor-entry').click();
-      await waitText('.supervisor h1', 'Τώρα');
-      await page.locator('.supervisor-dashboard-return').click();
-      await page.waitForSelector('.dashboard-overview');
+      assert.equal(await page.$('.supervisor-entry'), null);
     }
 
     mode = 'owner-home';
@@ -583,19 +580,18 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await ownerPage.waitForSelector(fullDashboard);
     assert.equal(await ownerPage.$(choice), null);
     assert.equal(await ownerPage.$('.supervisor'), null);
-    assert.equal(await ownerPage.$eval('.supervisor-entry', link => link.textContent), 'Προβολή Επόπτη');
-    await ownerPage.locator('.supervisor-entry').click();
-    await ownerPage.waitForSelector('.supervisor-panic-card');
-    await ownerPage.locator('.supervisor-dashboard-return').click();
-    await ownerPage.waitForSelector('.dashboard-overview');
+    assert.equal(await ownerPage.$('.supervisor-entry'), null);
     await ownerPage.goto(origin + '/#supervisor/incidents/' + open.id);
     await ownerPage.reload();
     await ownerPage.waitForFunction(() =>
       document.querySelector('.supervisor-app-page > .supervisor-flag')?.textContent.includes('Σε εξέλιξη'));
+    await ownerPage.locator('.supervisor-dashboard-return').click();
+    await ownerPage.waitForSelector(fullDashboard);
     await ownerPage.setViewport({width: 700, height: 900, hasTouch: true});
     await ownerPage.goto(origin + '/?visit=narrow-desktop');
     await ownerPage.waitForSelector(fullDashboard);
     assert.equal(await ownerPage.$(choice), null);
+    assert.equal(await ownerPage.$('.supervisor-entry'), null);
     const ownerCalls = calls.slice(ownerStart);
     assert.equal(ownerCalls.filter(call => call.endpoint === '/auth/login').length, 1);
     assert.ok(ownerCalls.some(call => call.endpoint === '/incidents/workspace' && call.auth === 'Bearer SYNTHETIC-DEMO'));
