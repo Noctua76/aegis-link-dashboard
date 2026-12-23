@@ -43,7 +43,10 @@
 .supervisor .supervisor-app-scroll { overflow:auto;flex:1;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#d6dcd7 transparent }
 .supervisor .supervisor-app-page { padding:24px 20px 19px }
 .supervisor .supervisor-page-subtitle { margin-top:8px;color:var(--muted);font-size:.82rem;line-height:1.5 }
-.supervisor .supervisor-section-heading { display:flex;align-items:baseline;justify-content:space-between;gap:7px;margin:20px 0 9px }
+.supervisor .supervisor-current-shifts { margin-top:8px }
+.supervisor .supervisor-current-shifts [aria-expanded="false"] .supervisor-chevron { transform:rotate(135deg) }
+.supervisor .supervisor-current-shifts [aria-expanded="true"] .supervisor-chevron { transform:rotate(-45deg) }
+.supervisor .supervisor-section-heading { display:flex;align-items:baseline;gap:5px;margin:20px 0 9px }
 .supervisor .supervisor-section-heading h2 { font-size:.91rem;font-weight:750 }
 .supervisor .supervisor-section-heading span, .supervisor .supervisor-subheading { font-size:.78rem;color:var(--muted);line-height:1.4 }
 .supervisor .supervisor-subheading { margin:18px 0 8px;font-weight:700 }

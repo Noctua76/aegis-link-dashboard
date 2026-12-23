@@ -18,14 +18,23 @@ const sites = ['Κεντρική Είσοδος', 'Αποθήκη', 'Περίμ�
 }));
 const guards = ['Μαρία Αντωνίου', 'Αλέξης Κωνσταντίνου', 'Ελένη Γεωργίου', 'Άννα Παππά', 'Νίκος Παπαδόπουλος'];
 const duty = guards.slice(0, 4).map((full_name, index) => ({guard_id: index + 1, site_id: index === 2 ? 3 : 1,
-  site_name: index === 2 ? sites[2].name : sites[0].name, site_status: 'active', full_name, check_in_time: day + 'T16:00:00'}));
+  site_name: index === 2 ? sites[2].name : sites[0].name, site_status: 'active', full_name, is_currently_online: true,
+  check_in_time: day + 'T16:00:00'}));
 const currentShift = (site, guardId, pending = false) => ({
   shift_key: site.id + ':example', company_id: 1, site_id: site.id, site_name: site.name, guard_id: guardId,
   full_name: guards[guardId - 1], shift_start_at: day + 'T14:00:00Z', shift_end_at: day + 'T22:00:00Z',
   as_of: now, shift_date: day, operational_status: pending ? 'no_guard' : 'on_duty',
   check_in_at: pending ? null : day + 'T14:00:00Z', sessions: [],
 });
-const shiftData = [currentShift(sites[0], 1), currentShift(sites[1], 5, true), currentShift(sites[2], 3)];
+const shiftData = [currentShift(sites[0], 1), {...currentShift(sites[1], 5, true),
+  shift_start_at: day + 'T15:00:00Z', shift_end_at: day + 'T23:00:00Z'}, currentShift(sites[2], 3)];
+const demoSites = sites.map((site, index) => ({
+  ...site, name: ['Asteras', 'Maritime', 'Ekali Residence', 'Αρχειοθετημένη'][index],
+}));
+const afterMidnight = '2026-12-17T22:04:00Z';
+const demoShift = {...currentShift(demoSites[2], 3), as_of: afterMidnight, shift_end_at: '2026-12-18T02:00:00Z'};
+const futureShift = {...currentShift(demoSites[0], 1), as_of: afterMidnight,
+  shift_start_at: '2026-12-18T06:00:00Z', shift_end_at: '2026-12-18T14:00:00Z', operational_status: 'scheduled'};
 const patrolData = sites.map(site => ({site_id: site.id, site_status: site.status,
   upcoming_patrols: site.id === 3 ? [{occurrence_key: 'scheduled-1', point_name: 'Περιμετρική πύλη',
     scheduled_at: day + 'T17:30:00Z', timezone: 'Europe/Athens', status: 'overdue', assigned_guard: guards[2]}] : []}));
@@ -154,12 +163,15 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
         status = 401;
         data = {code: 'AUTH_SESSION_INVALID'};
       }
-      if (endpoint === '/sites') data.sites = scenario === 'empty' ? [] : sites;
+      if (endpoint === '/sites') data.sites = scenario === 'empty' ? [] :
+        scenario === 'demo-night' ? demoSites : scenario === 'one-site' ? [demoSites[2]] : sites;
       if (endpoint === '/guards/shifts/history') {
         data.day = day;
         data.timezone = 'Europe/Athens';
         data.shifts = scenario === 'empty' ? [] : scenario === 'quiet' ? shiftData.map(row =>
           ({...row, check_in_at: row.shift_start_at, operational_status: 'on_duty'})) : shiftData;
+        if (scenario === 'demo-night') data.shifts = [futureShift, demoShift];
+        if (scenario === 'one-site') data.shifts = [];
       }
       if (endpoint === '/guards/active') {
         if (holdDuty) {
@@ -168,12 +180,26 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
           holdDuty = null;
         }
         data.guards = scenario === 'empty' ? [] : [...duty, duty[0]];
+        if (scenario === 'demo-night') data.guards = [duty[2], {...duty[0], is_currently_online: false}];
+        if (scenario === 'one-site') data.guards = [];
       }
       if (endpoint === '/guards') data.guards = guards.map((_, i) => ({id: i + 1, active: true, mobile_phone: '+1202555010' + i}));
-      if (endpoint === '/patrols/sites') data.sites = scenario === 'active' ? patrolData : patrolData.map(row => ({...row, upcoming_patrols: []}));
+      if (endpoint === '/patrols/sites') {
+        data.scope = url.searchParams.get('scope');
+        data.sites = scenario === 'active' ? patrolData : [];
+        if (scenario === 'demo-night') {
+          const patrol = {...patrolData[2].upcoming_patrols[0], scheduled_at: '2026-12-17T21:59:00Z'};
+          data.sites = [
+            {site_id: demoSites[2].id, upcoming_patrols: [patrol,
+              {...patrol, occurrence_key: 'at-end', scheduled_at: demoShift.shift_end_at}]},
+            {site_id: demoSites[0].id, upcoming_patrols: [{...patrol, occurrence_key: 'other-site'}]},
+          ];
+        }
+      }
       if (endpoint === '/incidents/history') data.history = fixturePage(url, [closed], sites);
       if (endpoint === '/incidents/site-monitoring' || endpoint === '/incidents/workspace') {
-        const rows = scenario === 'active' ? [{...openWorkspace, status: persistedStatus}, ...extraOpen] : [];
+        const rows = scenario === 'active' ? [{...openWorkspace, status: persistedStatus}, ...extraOpen]
+          : scenario === 'demo-night' ? [makeIncident(23, 'active', demoSites[1])] : [];
         data = {status: 'ok', cards: [], open_incident_counts: {
           active: rows.filter(row => row.status === 'active').length,
           in_progress: rows.filter(row => row.status === 'in_progress').length,
@@ -260,8 +286,12 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     assert.deepEqual(new Set(reads.map(call => call.endpoint)),
       new Set(['/sites', '/guards/active', '/guards', '/guards/shifts/history', '/patrols/sites', '/incidents/workspace']));
     assert.ok(reads.every(call => call.method === 'GET' && call.auth === 'Bearer SYNTHETIC-DEMO'));
-    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · Μη διαθέσιμο');
+    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · 3');
     await waitText('.supervisor-coverage', 'Φύλακες σε υπηρεσία · 4');
+    await clickText('.supervisor-current-shifts button', 'Όλες οι φυλάξεις (3)');
+    assert.deepEqual(await page.$$eval('#supervisor-current-site-list small', nodes => nodes.map(node => node.textContent)),
+      ['16:00–00:00', '17:00–01:00', '16:00–00:00']);
+    await clickText('.supervisor-current-shifts button', 'Σύμπτυξη λίστας');
     await clickText('.supervisor-item-row', 'Βάρδια χωρίς check-in');
     await waitText('.supervisor h1', sites[1].name);
     await page.goBack();
@@ -438,7 +468,48 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await selectTab('sites');
     await waitText('.supervisor .supervisor-empty', 'Δεν υπάρχουν επιλέξιμες φυλάξεις.');
 
+    scenario = 'demo-night';
+    await selectTab('now');
+    await refreshAndWait();
+    await waitText('.supervisor-current-shifts', '1 από 3 φυλάξεις με τρέχουσα βάρδια');
+    await waitText('.supervisor-section-heading', '2 εκκρεμότητες');
+    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · 1');
+    await waitText('.supervisor-coverage', 'Φύλακες σε υπηρεσία · 1');
+    await waitText('#supervisor-current-site-list', 'Ekali Residence');
+    await waitText('#supervisor-current-site-list', '16:00–04:00');
+    const displayedSites = () => page.$$eval('#supervisor-current-site-list strong', nodes => nodes.map(node => node.textContent));
+    assert.deepEqual(await displayedSites(), ['Ekali Residence']);
+    await clickText('.supervisor-current-shifts button', 'Όλες οι φυλάξεις (3)');
+    assert.deepEqual(await displayedSites(), ['Ekali Residence', 'Asteras', 'Maritime']);
+    assert.equal(await page.$$eval('#supervisor-current-site-list small', nodes =>
+      nodes.filter(node => node.textContent === 'Χωρίς τρέχουσα βάρδια').length), 2);
+    await verifyLayout(320);
+    await clickText('.supervisor-current-shifts button', 'Σύμπτυξη λίστας');
+    assert.deepEqual(await displayedSites(), ['Ekali Residence']);
+    assert.equal((await page.$$('.supervisor-app-page > .supervisor-item-row')).length, 1);
+    await waitText('.supervisor-panic-card', 'Maritime');
+
+    failed.add('/guards/shifts/history');
+    failed.add('/guards/active');
+    await refreshAndWait();
+    await waitText('.supervisor-section-heading', 'Σύνολο μη διαθέσιμο');
+    assert.equal((await page.$$('.supervisor-coverage time')).length, 2);
+    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · 1');
+    await waitText('.supervisor-panic-card', 'Maritime');
+    failed.clear();
+
+    scenario = 'one-site';
+    failed.add('/patrols/sites');
+    await refreshAndWait();
+    await waitText('.supervisor-coverage', 'Απαιτούμενες θέσεις · 0');
+    await waitText('.supervisor-coverage', 'Φύλακες σε υπηρεσία · 0');
+    await waitText('.supervisor-section-heading', '0 εκκρεμότητες');
+    assert.equal(await page.$('.supervisor-current-shifts button'), null);
+    assert.equal(await page.$('.supervisor-current-shifts .supervisor-page-subtitle'), null);
+    failed.clear();
+
     scenario = 'active';
+    await selectTab('sites');
     await page.evaluate(() => { window.refreshSupervisor(); });
     await waitText('.supervisor-site-card', 'Κεντρική Είσοδος');
     const holdCurrentDuty = async () => {
