@@ -1,13 +1,18 @@
 import { useId } from 'react';
 import { overviewSiteStatus } from '../utils/dashboardOverview.js';
 
-const statusLabels = {
-  'on-duty': 'Guard on duty',
-  'no-guard': 'No guard on duty',
-  inactive: 'Inactive',
-};
+function statusLabel(status, schedule, assigned) {
+  if (status === 'inactive') return 'Inactive';
+  if (status === 'on-duty') return 'Guard on duty';
+  if (schedule === 'unconfigured') {
+    return assigned ? 'Shift schedule not configured' : 'No guards assigned · No shift schedule';
+  }
+  if (schedule === 'outside') return 'No shift scheduled now';
+  if (schedule === 'current') return 'No guard on duty';
+  return 'Shift schedule unavailable';
+}
 
-export default function SiteCard({ site, open, onToggle }) {
+export default function SiteCard({ site, scheduleAvailable, open, onToggle }) {
   const detailId = useId();
   const status = overviewSiteStatus(site);
   const location = site.location?.trim() || '—';
@@ -19,7 +24,7 @@ export default function SiteCard({ site, open, onToggle }) {
       <div>
         <h3>{site.name}</h3>
         <p className="overview-site-location">{location}</p>
-        <span className="overview-site-status">{statusLabels[status]}</span>
+        <span className="overview-site-status">{statusLabel(status, scheduleAvailable ? site.shift_schedule_status : null, site.guards_assigned)}</span>
       </div>
       <dl className="overview-site-numbers">
         <div><dt>On Duty</dt><dd>{site.on_duty}</dd></div>

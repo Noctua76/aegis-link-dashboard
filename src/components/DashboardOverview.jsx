@@ -69,7 +69,8 @@ export default function DashboardOverview({ metrics, sites, user, ready }) {
         {sites.status === 'unavailable' && <p className="overview-sites-empty" role="status">Sites unavailable.</p>}
         {sites.data && (visible.length > 0 ? (
           <div className="overview-sites">
-            {visible.map(site => <SiteCard key={site.id} site={site} open={expanded.has(site.id)} onToggle={() => toggleSite(site.id)} />)}
+            {visible.map(site => <SiteCard key={site.id} site={site} scheduleAvailable={sites.status === 'ready'}
+              open={expanded.has(site.id)} onToggle={() => toggleSite(site.id)} />)}
           </div>
         ) : (
           <p className="overview-sites-empty" role="status">{counts.all ? 'No sites match these filters.' : 'No sites available.'}</p>
