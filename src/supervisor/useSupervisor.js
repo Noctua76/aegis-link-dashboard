@@ -3,7 +3,7 @@ import {API_BASE_URL} from '../config/api';
 import {getDashboardSessionToken, readDashboardSession} from '../utils/dashboardAuth.js';
 import {historySearch, workspaceSearch, defaultIncidentQuery, validIncidentPage} from '../utils/liveIncidents.js';
 import {normalizeOpenIncidentCounts} from '../utils/incidentAttention.js';
-import {authorizationIdentity, canOpenSupervisor, currentShiftRows} from './model.js';
+import {authorizationIdentity, canOpenSupervisor, currentShiftRows, updateSupervisorCoverage} from './model.js';
 
 const storageKey = 'aegis-current-user';
 const refreshMs = 20_000;
@@ -29,6 +29,34 @@ function readArray(data, field) {
 function readHistory(data) {
   if (data?.status !== 'ok' || !validIncidentPage(data.history)) throw new RequestError();
   return data.history;
+}
+
+function readShiftSchedule(data, auth) {
+  const shifts = sameCompany(readArray(data, 'shifts'), auth);
+  if (!data.timezone || !shifts.every(row => {
+    const start = Date.parse(row.shift_start_at);
+    const end = Date.parse(row.shift_end_at);
+    return Boolean(row.shift_key && row.site_id) && start < end && Number.isFinite(Date.parse(row.as_of)) &&
+      ['scheduled', 'finished', 'on_duty', 'in_progress', 'no_guard'].includes(row.operational_status) &&
+      Array.isArray(row.sessions);
+  })) throw new RequestError();
+  return {shifts, timezone: data.timezone, day: data.day};
+}
+
+function readDuty(data) {
+  const rows = readArray(data, 'guards');
+  if (!rows.every(row => row.site_id && typeof row.is_currently_online === 'boolean' &&
+    (!row.is_currently_online || row.guard_id))) throw new RequestError();
+  return rows;
+}
+
+function readPatrolQueue(data) {
+  const sites = readArray(data, 'sites');
+  if (data.scope !== 'supervisor' || !sites.every(site => site.site_id && Array.isArray(site.upcoming_patrols) &&
+    site.upcoming_patrols.every(row => row?.occurrence_key && Number.isFinite(Date.parse(row.scheduled_at))))) {
+    throw new RequestError();
+  }
+  return sites;
 }
 
 function sameCompany(rows, auth) {
@@ -150,13 +178,11 @@ export function useSupervisor(session, {includeHistory, focus, site, offset}) {
         }
         const work = [
           ['sites', get('/sites').then(data => sameCompany(readArray(data, 'sites'), auth))],
-          ['shifts', get('/guards/shifts/history').then(data => ({
-            shifts: sameCompany(readArray(data, 'shifts'), auth), timezone: data.timezone, day: data.day,
-          }))],
-          ['duty', get('/guards/active').then(data => readArray(data, 'guards'))],
+          ['shifts', get('/guards/shifts/history').then(data => readShiftSchedule(data, auth))],
+          ['duty', get('/guards/active').then(readDuty)],
           ['contacts', get('/guards').then(data => readArray(data, 'guards').map(({id, mobile_phone, phone, active}) =>
             ({id, mobile_phone, phone, active})))],
-          ['patrols', get('/patrols/sites').then(data => readArray(data, 'sites'))],
+          ['patrols', get('/patrols/sites?scope=supervisor').then(readPatrolQueue)],
           ['incidents', loadOpenWorkspace(get, queryAtStart)],
         ];
         if (queryAtStart.includeHistory) {
@@ -176,7 +202,9 @@ export function useSupervisor(session, {includeHistory, focus, site, offset}) {
         setSnapshot(previous => {
           const compatible = sameOpenQuery(previous.query, queryAtStart) ? previous.resources
             : {...previous.resources, incidents: undefined};
-          return {gate: 'ready', scope, resources: nextSnapshot(compatible, results), query: queryAtStart};
+          const resources = nextSnapshot(compatible, results);
+          return {gate: 'ready', scope, resources, query: queryAtStart,
+            coverage: updateSupervisorCoverage(resources, previous.scope === scope ? previous.coverage : undefined)};
         });
       } catch (error) {
         if (!usable()) return;
@@ -187,8 +215,9 @@ export function useSupervisor(session, {includeHistory, focus, site, offset}) {
             const retained = Object.entries(previous.resources).map(([key, result]) => [
               key, result.at ? {...result, status: 'stale'} : result,
             ]);
-            return {gate: previous.gate === 'ready' ? 'ready' : 'error', scope,
-              resources: Object.fromEntries(retained), query: previous.query};
+            const resources = previous.scope === scope ? Object.fromEntries(retained) : {};
+            return {gate: previous.scope === scope && previous.gate === 'ready' ? 'ready' : 'error', scope,
+              resources, query: previous.query, coverage: updateSupervisorCoverage(resources, previous.coverage)};
           });
         }
       } finally {

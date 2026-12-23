@@ -1,5 +1,4 @@
 import {hasDashboardPermission, isSystemOwner} from '../utils/dashboardAuth.js';
-import {hasGuardOnDuty} from '../utils/guardDuty.js';
 import {currentSites} from '../utils/siteLifecycle.js';
 
 const demoName = 'Aegis Link Demo Environment';
@@ -66,15 +65,36 @@ export function currentShiftRows(data, now = Date.now()) {
 
 const dutyKey = row => id(row.guard_id) + ':' + id(row.site_id);
 const onDutyCount = rows => rows && new Set(rows.map(row => id(row.guard_id))).size;
+
+const activeSites = rows => currentSites(rows).filter(site => site.status === 'active');
+const activeDuty = (rows, eligibleIds) => rows?.filter(row =>
+  row.guard_id && row.is_currently_online === true && eligibleIds.has(id(row.site_id)));
+
+export function updateSupervisorCoverage(resources, previous) {
+  const {sites, shifts, duty} = resources;
+  const eligibleIds = new Set(activeSites(sites?.data).map(site => id(site.id)));
+  const metric = (resource, last, count) => {
+    if (!sites?.data || !resource?.data) return null;
+    if (sites.status !== 'ready' || resource.status !== 'ready') {
+      return last ? {...last, stale: true} : null;
+    }
+    return {value: count(resource.data), at: Math.min(sites.at, resource.at)};
+  };
+  return {
+    required: metric(shifts, previous?.required, data =>
+      currentShiftRows(data).filter(row => eligibleIds.has(id(row.site_id))).length),
+    onDuty: metric(duty, previous?.onDuty, rows => onDutyCount(activeDuty(rows, eligibleIds))),
+  };
+}
+
 export function makeSupervisorView(resources) {
-  const sites = currentSites(resources.sites?.data);
-  const eligible = sites.filter(site => site.status === 'active');
+  const eligible = activeSites(resources.sites?.data);
   const eligibleIds = new Set(eligible.map(site => id(site.id)));
   const shifts = resources.shifts?.data;
   const current = shifts ? currentShiftRows(shifts).filter(row => eligibleIds.has(id(row.site_id))) : [];
   const incidentPage = resources.incidents?.data;
   const open = incidentPage?.items;
-  const dutyRows = resources.sites?.data && resources.duty?.data?.filter(row => row.guard_id && hasGuardOnDuty(row) && eligibleIds.has(id(row.site_id)));
+  const dutyRows = resources.sites?.data && activeDuty(resources.duty?.data, eligibleIds);
   const dutyKeys = new Set(dutyRows?.map(dutyKey));
   const pending = current.filter(row => row.operational_status === 'no_guard' && !row.check_in_at && !row.check_in_time &&
     !row.sessions?.some(session => session.login_at || session.login_time));
@@ -118,7 +138,8 @@ export function makeSupervisorView(resources) {
       Date.parse(row.scheduled_at) < Date.parse(shift.shift_end_at));
     const queue = patrol ? patrol.upcoming_patrols : resources.patrols?.data && [];
     const patrols = siteShifts.length && Array.isArray(queue)
-      ? queue.filter(row => ['due_soon', 'overdue'].includes(row.status) && withinShift(row)) : null;
+      ? queue.filter(row => ['due_soon', 'overdue'].includes(row.status) && withinShift(row))
+      : shifts && !siteShifts.length ? [] : null;
     return {
       ...site, siteId, shifts: siteShifts, patrols,
       open: open?.filter(row => id(row.site_id) === siteId),
@@ -128,7 +149,13 @@ export function makeSupervisorView(resources) {
     };
   });
 
-  return {sites: summaries, team: [...team.values()], guards, open, incidentPage,
+  const patrols = summaries.flatMap(site => (site.patrols || []).map(row => ({...row, site})));
+  const ready = key => resources[key]?.status === 'ready';
+  const pendingTotal = ready('sites') && ready('shifts') && ready('incidents') &&
+    (!current.length || ready('patrols') && summaries.every(site => site.patrols !== null))
+    ? incidentPage.counts.total + pending.length + patrols.length : null;
+
+  return {sites: summaries, team: [...team.values()], guards, open, incidentPage, patrols, pendingTotal,
     pending, dutyCount: onDutyCount(dutyRows), zone: shifts?.timezone || incidentPage?.timezone, current};
 }
 

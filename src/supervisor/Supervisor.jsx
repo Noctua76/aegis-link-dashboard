@@ -50,11 +50,13 @@ function IncidentCard({row, zone}) {
   </a>;
 }
 
-function Coverage({dutyCount}) {
+function Coverage({coverage, zone}) {
+  const rows = [['Απαιτούμενες θέσεις', coverage?.required], ['Φύλακες σε υπηρεσία', coverage?.onDuty]];
   return <a className="supervisor-coverage" href={supervisorLink('sites')}>
     <div className="supervisor-coverage-top"><strong>Επιβεβαιωμένη κάλυψη</strong><Arrow/></div>
-    <p>Απαιτούμενες θέσεις · {unavailable}</p>
-    <p>Φύλακες σε υπηρεσία · {dutyCount ?? unavailable}</p>
+    {rows.map(([label, count]) => <p key={label}>{label} · {count?.value ?? unavailable}
+      {count?.stale && <small> · Τελευταία επιβεβαίωση <RefreshTime at={count.at} zone={zone}/></small>}
+    </p>)}
   </a>;
 }
 
@@ -171,14 +173,40 @@ function IncidentDetail({row, zone, headingRef, openFullIncidents}) {
   </>;
 }
 
-function Overview({view, resources, headingRef, subtitle}) {
-  const patrols = view.sites.flatMap(site => (site.patrols || []).map(row => ({...row, site})));
-  const noSites = resources.sites?.data && !view.sites.length;
-  const complete = view.open && !noSites && resources.shifts?.data && view.sites.every(site => site.patrols !== null);
-  const total = (view.incidentPage?.counts.total ?? 0) + view.pending.length + patrols.length;
+function CurrentSiteShifts({view, resources}) {
+  const [expanded, setExpanded] = useState(false);
+  if (!resources.sites?.data) return <p className="supervisor-empty">Φυλάξεις · {unavailable}</p>;
+  if (!view.sites.length) return <p className="supervisor-empty">Δεν υπάρχουν επιλέξιμες φυλάξεις.</p>;
+
+  const withShift = view.sites.filter(site => site.shifts.length);
+  const ordered = [...withShift, ...view.sites.filter(site => !site.shifts.length)];
+  const count = view.sites.length;
+  const subtitle = resources.shifts?.data
+    ? `${withShift.length} από ${count} φυλάξεις με τρέχουσα βάρδια`
+    : 'Τρέχουσες βάρδιες · ' + unavailable;
+  return <section className="supervisor-current-shifts" aria-label="Βάρδιες ανά φύλαξη">
+    {count > 1 && <p className="supervisor-page-subtitle">{subtitle}</p>}
+    <div id="supervisor-current-site-list">
+      {(expanded ? ordered : ordered.slice(0, 1)).map(site => <Row key={site.siteId} name={site.name}
+        description={site.shifts.length ? site.shifts.map(shift =>
+          siteClock(shift.shift_start_at, view.zone) + '–' + siteClock(shift.shift_end_at, view.zone)).join(' · ')
+          : resources.shifts?.data ? 'Χωρίς τρέχουσα βάρδια' : 'Τρέχουσα βάρδια · ' + unavailable}/>)}
+    </div>
+    {count > 1 && <button className="supervisor-more" type="button" aria-expanded={expanded}
+      aria-controls="supervisor-current-site-list" onClick={() => setExpanded(value => !value)}>
+      {expanded ? 'Σύμπτυξη λίστας' : 'Όλες οι φυλάξεις (' + count + ')'} <Arrow/>
+    </button>}
+  </section>;
+}
+
+function Overview({view, resources, coverage, headingRef}) {
+  const {pendingTotal, patrols} = view;
   return <>
-    <Title headingRef={headingRef} name="Τώρα" subtitle={subtitle}/>
-    <div className="supervisor-section-heading"><h2>Χρειάζονται ενέργεια</h2>{complete && <span>{total} εκκρεμότητες</span>}</div>
+    <Title headingRef={headingRef} name="Τώρα"/>
+    <CurrentSiteShifts {...{view, resources}}/>
+    <div className="supervisor-section-heading"><h2>Χρειάζονται ενέργεια</h2>
+      <span>· {pendingTotal === null ? 'Σύνολο μη διαθέσιμο' : pendingTotal === 1 ? '1 εκκρεμότητα' : pendingTotal + ' εκκρεμότητες'}</span>
+    </div>
     {view.open?.map(row => <IncidentCard key={row.id} row={row} zone={view.zone}/>)}
     {view.incidentPage?.next != null && <a className="supervisor-site-link" href={supervisorLink('incidents')}>Όλα τα ανοιχτά συμβάντα <Arrow/></a>}
     {view.pending.map(row => <Row key={row.shift_key} name="Βάρδια χωρίς check-in"
@@ -187,11 +215,8 @@ function Overview({view, resources, headingRef, subtitle}) {
     {patrols.map(row => <Row key={row.occurrence_key} name="Εκκρεμής περιπολία"
       description={row.site.name + ' · ' + siteClock(row.scheduled_at, row.timezone || view.zone)}
       status={patrolStatus[row.status]} href={supervisorLink('sites', row.site.siteId, 'patrols')}/>)}
-    {total === 0 && (complete ? <p className="supervisor-quiet-box">Καμία καταγεγραμμένη εκκρεμότητα</p>
-      : <p className="supervisor-empty">{noSites ? 'Δεν υπάρχουν επιλέξιμες φυλάξεις.'
-        : 'Δεν υπάρχουν επιβεβαιωμένες εκκρεμότητες στα διαθέσιμα στοιχεία.'}</p>)}
-    {!complete && <p className="supervisor-updated">{unavailable} · Πλήθος εκκρεμοτήτων</p>}
-    <Coverage dutyCount={view.dutyCount}/>
+    {pendingTotal === 0 && <p className="supervisor-quiet-box">Καμία καταγεγραμμένη εκκρεμότητα</p>}
+    <Coverage {...{coverage}} zone={view.zone}/>
   </>;
 }
 
@@ -247,7 +272,7 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
   const setOffset = value => setPagination({key: pageKey, offset: value});
   const includeHistory = tab === 'incidents' && !id && filter !== 'open';
   const snapshot = useSupervisor(session, {includeHistory, focus, site: siteFilter, offset});
-  const {resources, gate, refresh, openReady} = snapshot;
+  const {resources, gate, refresh, openReady, coverage} = snapshot;
   const view = makeSupervisorView(resources);
   const historyReady = snapshot.query?.includeHistory;
   const history = historyReady ? resources.history?.data : null;
@@ -287,7 +312,7 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
       <main className="supervisor-app-scroll" ref={scroller}>
         <div className="supervisor-app-page">
           {gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
-            {tab === 'now' && <Overview {...{view, resources, headingRef, subtitle}}/>}
+            {tab === 'now' && <Overview {...{view, resources, coverage, headingRef}}/>}
             {tab === 'team' && <Team {...{view, resources, headingRef, subtitle}}/>}
             {tab === 'sites' && (id ? site ? <SiteDetail {...{site, view, resources, headingRef, section, setOffset}}/> : focusedMissing : <>
               <Title headingRef={headingRef} name="Φυλάξεις" subtitle={subtitle}/>
