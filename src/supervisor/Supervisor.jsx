@@ -10,6 +10,15 @@ const priorities = {critical: 'Κρίσιμη προτεραιότητα', high:
 const patrolStatus = {due_soon: 'Πλησιάζει', overdue: 'Εκπρόθεσμη'};
 const resourceLabels = {sites: 'Φυλάξεις', shifts: 'Βάρδιες', duty: 'Υπηρεσία φυλάκων', contacts: 'Επικοινωνία',
   patrols: 'Περιπολίες', incidents: 'Ανοιχτά συμβάντα', history: 'Κλειστά συμβάντα'};
+const themeKey = 'aegis-supervisor-theme';
+
+function readTheme() {
+  try {
+    return window.localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
 
 function Arrow({back = false}) {
   return <i className={back ? 'supervisor-chevron supervisor-left' : 'supervisor-chevron'} aria-hidden="true"/>;
@@ -257,14 +266,33 @@ function SessionMessage({gate, refresh}) {
   </div>;
 }
 
+function Settings({headingRef, theme, changeTheme, signingOut, signOut}) {
+  return <>
+    <Title headingRef={headingRef} name="Ρυθμίσεις"/>
+    <fieldset className="supervisor-theme-options">
+      <legend>Εμφάνιση</legend>
+      {[['light', 'Φωτεινή'], ['dark', 'Σκοτεινή']].map(([value, name]) =>
+        <label key={value}>
+          <input type="radio" name="supervisor-theme" value={value} checked={theme === value}
+            onChange={() => changeTheme(value)}/>
+          {name}
+        </label>)}
+    </fieldset>
+    <button className="supervisor-logout" type="button" disabled={signingOut}
+      onClick={signOut}>Έξοδος</button>
+  </>;
+}
+
 export default function Supervisor({session, hash, returnToDashboard, openFullIncidents, onLogout}) {
   const route = supervisorRoute(hash);
   const [filter, setFilter] = useState('open');
   const [pagination, setPagination] = useState(null);
+  const [theme, setTheme] = useState(readTheme);
   const [signingOut, setSigningOut] = useState(false);
   const headingRef = useRef(null);
   const scroller = useRef(null);
   const {tab, id, section} = route;
+  const settingsOpen = tab === 'settings' && Boolean(onLogout);
   const focus = tab === 'incidents' ? id : null;
   const siteFilter = tab === 'sites' ? id || '' : '';
   const pageKey = tab + ':' + siteFilter;
@@ -301,6 +329,15 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
   const focusedMissing = <><Title headingRef={headingRef} name={tab === 'sites' ? 'Φύλαξη' : 'Συμβάν'}/>
     <p className="supervisor-empty" role="status">{tab === 'incidents' && !openReady  ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
 
+  function changeTheme(value) {
+    setTheme(value);
+    try {
+      window.localStorage.setItem(themeKey, value);
+    } catch {
+      // The selected theme still applies for this visit.
+    }
+  }
+
   async function signOut() {
     setSigningOut(true);
     try {
@@ -310,7 +347,7 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
     }
   }
 
-  return <div className="supervisor" lang="el">
+  return <div className="supervisor" data-theme={theme} lang="el">
     <div className="supervisor-shell">
       <header className="supervisor-app-header">
         {id ? <a className="supervisor-back" href={supervisorLink(tab)}><Arrow back/>{tab === 'sites' ? 'Φυλάξεις' : 'Συμβάντα'}</a>
@@ -318,13 +355,12 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
         <a className="supervisor-dashboard-return" href={fullDashboardLink} onClick={returnToDashboard}>
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
-        {onLogout && <button className="supervisor-logout" type="button" disabled={signingOut}
-          onClick={signOut}>Έξοδος</button>}
       </header>
-      {gate === 'ready' && <RefreshWarning {...{resources, refresh, zone}}/>}
+      {gate === 'ready' && !settingsOpen && <RefreshWarning {...{resources, refresh, zone}}/>}
       <main className="supervisor-app-scroll" ref={scroller}>
         <div className="supervisor-app-page">
-          {gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
+          {settingsOpen ? <Settings {...{headingRef, theme, changeTheme, signingOut, signOut}}/> :
+          gate !== 'ready' ? <><Title headingRef={headingRef} name="Προβολή Επόπτη"/><SessionMessage {...{gate, refresh}}/></> : <>
             {tab === 'now' && <Overview {...{view, resources, coverage, headingRef}}/>}
             {tab === 'team' && <Team {...{view, resources, headingRef, subtitle}}/>}
             {tab === 'sites' && (id ? site ? <SiteDetail {...{site, view, resources, headingRef, section, setOffset}}/> : focusedMissing : <>
@@ -355,7 +391,7 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
           </>}
         </div>
       </main>
-      {gate === 'ready' && <nav className="supervisor-tabs" aria-label="Πλοήγηση επόπτη">
+      {onLogout && <nav className="supervisor-tabs" aria-label="Πλοήγηση επόπτη">
         {tabs.map(([key, label]) => <a key={key} className="supervisor-tab" href={supervisorLink(key)}
           aria-current={tab === key ? 'page' : undefined}><i className={'supervisor-tab-icon supervisor-' + key} aria-hidden="true"/>{label}</a>)}
       </nav>}

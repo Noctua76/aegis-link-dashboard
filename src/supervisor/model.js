@@ -3,7 +3,7 @@ import {currentSites} from '../utils/siteLifecycle.js';
 
 const demoName = 'Aegis Link Demo Environment';
 const requiredPermissions = ['dashboard.view', 'incidents.view', 'guards.view', 'sites.view', 'patrols.view'];
-export const tabs = [['now', 'Τώρα'], ['incidents', 'Συμβάντα'], ['team', 'Ομάδα'], ['sites', 'Φυλάξεις']];
+export const tabs = [['now', 'Τώρα'], ['incidents', 'Συμβάντα'], ['team', 'Ομάδα'], ['sites', 'Φυλάξεις'], ['settings', 'Ρυθμίσεις']];
 export const unavailable = 'Μη διαθέσιμο';
 const id = value => String(value ?? '');
 
@@ -33,7 +33,7 @@ export const authorizationIdentity = user => JSON.stringify([
 ]);
 
 export function supervisorRoute(hash) {
-  const match = /^#supervisor(?:\/(now|incidents|team|sites)(?:\/([1-9]\d*)(?:\/(checkins|patrols|incidents))?)?)?$/.exec(hash);
+  const match = /^#supervisor(?:\/(now|incidents|team|sites|settings)(?:\/([1-9]\d*)(?:\/(checkins|patrols|incidents))?)?)?$/.exec(hash);
   if (!match) return {tab: 'now', id: null, section: null};
   const [, tab = 'now', detail, section] = match;
   return {tab, id: tab === 'incidents' || tab === 'sites' ? detail ?? null : null, section: tab === 'sites' ? section ?? null : null};
