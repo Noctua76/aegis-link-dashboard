@@ -226,7 +226,8 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     };
     const signOutSupervisor = async browserPage => {
       const start = calls.length;
-      await browserPage.locator('.supervisor-logout').click();
+      await browserPage.locator('.supervisor-tab[href="#supervisor/settings"]').click();
+      await browserPage.locator('.supervisor-app-page .supervisor-logout').click();
       await browserPage.waitForSelector('input[placeholder="Username"]');
       await browserPage.waitForFunction(() => !location.hash && !localStorage.getItem('aegis-current-user'));
       const requests = calls.slice(start).filter(call => call.endpoint === '/admin/logout');
@@ -308,6 +309,43 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
     await waitText('.supervisor h1', sites[1].name);
     await page.goBack();
     await waitText('.supervisor h1', 'Τώρα');
+
+    await selectTab('settings');
+    await waitText('.supervisor h1', 'Ρυθμίσεις');
+    await verifyLayout(320);
+    assert.deepEqual(await page.$$eval('.supervisor-tab', tabs => tabs.map(tab => tab.textContent)),
+      ['Τώρα', 'Συμβάντα', 'Ομάδα', 'Φυλάξεις', 'Ρυθμίσεις']);
+    assert.ok(await page.$$eval('.supervisor-tab', tabs => tabs.every(tab =>
+      tab.clientWidth >= 44 && tab.scrollWidth <= tab.clientWidth)));
+    assert.equal(await page.$('.supervisor-app-header .supervisor-logout'), null);
+    assert.equal(await page.$eval('.supervisor-tab[aria-current="page"]', tab => tab.textContent), 'Ρυθμίσεις');
+    assert.equal(await page.$eval('.supervisor-theme-options input:checked', input => input.value), 'light');
+    await page.locator('.supervisor-theme-options input[value="dark"]').click();
+    await page.waitForSelector('.supervisor[data-theme="dark"]');
+    await page.reload();
+    await page.waitForSelector('.supervisor[data-theme="dark"] .supervisor-theme-options input[value="dark"]:checked');
+    await selectTab('now');
+    await waitText('.supervisor-panic-card .supervisor-flag', 'Υψηλή προτεραιότητα');
+    await page.waitForFunction(() => [...document.querySelectorAll('.supervisor-row-end')]
+      .some(row => row.textContent.includes('Εκπρόθεσμη')));
+    const contrast = await page.evaluate(() => {
+      const luminance = color => color.match(/\d+(?:\.\d+)?/g).slice(0, 3).map(Number)
+        .map(value => value / 255).map(value => value <= .04045 ? value / 12.92 : ((value + .055) / 1.055) ** 2.4)
+        .reduce((sum, value, index) => sum + value * [.2126, .7152, .0722][index], 0);
+      const pairs = [
+        [document.querySelector('.supervisor-panic-card .supervisor-flag'), document.querySelector('.supervisor-panic-card')],
+        [[...document.querySelectorAll('.supervisor-row-end')].find(row => row.textContent.includes('Εκπρόθεσμη')),
+          document.querySelector('.supervisor-app-scroll')],
+      ];
+      return pairs.map(([text, background]) => {
+        const values = [luminance(getComputedStyle(text).color), luminance(getComputedStyle(background).backgroundColor)];
+        return (Math.max(...values) + .05) / (Math.min(...values) + .05);
+      });
+    });
+    assert.ok(contrast.every(ratio => ratio >= 4.5), `Dark-theme contrast ratios: ${contrast.join(', ')}`);
+    await selectTab('settings');
+    await page.locator('.supervisor-theme-options input[value="light"]').click();
+    await page.waitForSelector('.supervisor[data-theme="light"]');
 
     await selectTab('incidents');
     await waitText('.supervisor h1', 'Συμβάντα');
