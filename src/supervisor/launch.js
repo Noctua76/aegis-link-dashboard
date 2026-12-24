@@ -66,5 +66,5 @@ export function useSupervisorLaunch({session, ready, authorized, hash}) {
     }
   }
 
-  return {showChoice, openingSupervisor, rememberView};
+  return {showChoice, openingSupervisor, rememberView, showSupervisorEntry: authorized && mode !== 'desktop'};
 }

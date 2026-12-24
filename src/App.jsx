@@ -727,7 +727,7 @@ const overviewReady = authorizationReady && !tenantContextBusy &&
   hasVerifiedWorkspaceContext(currentUser, verifiedWorkspaceSession.current);
 const supervisorAuthorized = supervisorPreviewEnabled && overviewReady &&
   canOpenSupervisor(verifiedWorkspaceSession.current?.user) && canOpenSupervisor(currentUser.user);
-const {showChoice, openingSupervisor, rememberView} = useSupervisorLaunch({
+const {showChoice, openingSupervisor, rememberView, showSupervisorEntry} = useSupervisorLaunch({
   session: currentUser, ready: supervisorPreviewEnabled && overviewReady, authorized: supervisorAuthorized, hash,
 });
 const overview = useDashboardOverview(API_BASE_URL, currentUser,
@@ -1432,7 +1432,7 @@ if (menuItems.length === 0) {
         }}
       >
         <div className="sidebar-brand">
-          {supervisorAuthorized && <a className="supervisor-entry" href={supervisorLink()}
+          {showSupervisorEntry && <a className="supervisor-entry" href={supervisorLink()}
             onClick={() => rememberView("supervisor")}>Προβολή Επόπτη</a>}
           <button className="logout-button" onClick={handleLogout}>
   Logout
