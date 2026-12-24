@@ -157,7 +157,8 @@
 .supervisor .supervisor-empty { font-size:.82rem;color:var(--muted);padding:16px 0;line-height:1.55 }
 
 .supervisor .supervisor-app-header { padding-top: env(safe-area-inset-top); }
-.supervisor .supervisor-brand { display: flex; align-items: center; min-height: 44px; color: var(--navy); font-weight: 770; }
+.supervisor .supervisor-brand { display: flex; align-items: center; gap: 7px; min-height: 44px; color: var(--navy); font-weight: 770; }
+.supervisor .supervisor-brand img { flex: none; object-fit: contain; }
 .supervisor .supervisor-signal { width: 6px; height: 6px; border-radius: 50%; background: var(--red); flex: none; }
 .supervisor .supervisor-coverage-top { align-items: center; }
 .supervisor .supervisor-coverage-top strong { font-size: .9rem; letter-spacing: normal; }

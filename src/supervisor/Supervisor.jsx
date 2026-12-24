@@ -1,4 +1,5 @@
 import {useEffect, useRef, useState} from 'react';
+import aegisLogo from '../assets/aegis-logo.png';
 import {guardPhone, makeSupervisorView, siteClock, supervisorLink, supervisorRoute, tabs, unavailable} from './model.js';
 import {fullDashboardLink} from './launch.js';
 import {useSupervisor} from './useSupervisor.js';
@@ -351,7 +352,9 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
     <div className="supervisor-shell">
       <header className="supervisor-app-header">
         {id ? <a className="supervisor-back" href={supervisorLink(tab)}><Arrow back/>{tab === 'sites' ? 'Φυλάξεις' : 'Συμβάντα'}</a>
-          : <a className="supervisor-brand" href={supervisorLink()}>Aegis Link</a>}
+          : <a className="supervisor-brand" href={supervisorLink()}>
+            <img src={aegisLogo} alt="" width={28} height={28}/>Aegis Link
+          </a>}
         <a className="supervisor-dashboard-return" href={fullDashboardLink} onClick={returnToDashboard}>
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
