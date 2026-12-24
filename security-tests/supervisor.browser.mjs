@@ -281,15 +281,18 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       await page.waitForSelector('.supervisor-tabs', {visible: true, timeout: 5000});
       const size = await page.$eval('.supervisor', el => ({
         width: el.clientWidth, content: el.querySelector('main').scrollWidth, document: document.documentElement.scrollWidth,
+        header: el.querySelector('.supervisor-app-header').scrollWidth,
         navigation: el.querySelector('nav').getBoundingClientRect().bottom,
       }));
       assert.equal(size.width, width);
-      assert.ok(size.content <= width && size.document <= width && size.navigation <= 840);
+      assert.ok(size.content <= width && size.document <= width && size.header <= width && size.navigation <= 840);
     };
 
     await page.setViewport({width: 390, height: 840, isMobile: true, hasTouch: true});
     await page.goto(origin + '/#supervisor/now');
     await waitText('.supervisor .supervisor-panic-card', 'Panic Alert');
+    await page.waitForFunction(() => document.querySelector('.supervisor-brand img')?.naturalWidth > 0);
+    assert.equal(await page.$eval('.supervisor-brand', link => link.textContent.trim()), 'Aegis Link');
     await waitText('.supervisor .supervisor-updated', 'Τελευταία επιτυχής ενημέρωση');
     assert.deepEqual(await page.$$eval('.supervisor-app-page > .supervisor-panic-card h3, .supervisor-app-page > .supervisor-item-row strong',
       rows => rows.map(row => row.textContent)), ['Panic Alert', 'Βάρδια χωρίς check-in', 'Εκκρεμής περιπολία']);
