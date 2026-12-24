@@ -33,7 +33,9 @@ export function useSupervisorLaunch({session, ready, authorized, hash}) {
   const accountId = session?.user?.id;
 
   // Decide once for a verified session. A route or manual choice takes over from the launch default.
-  if (ready && token && launch.token !== token) {
+  if (!token && launch.token) {
+    setLaunch({token: null, view: null});
+  } else if (ready && token && launch.token !== token) {
     let view = null;
     if (authorized && !hash) {
       if (mode === 'standalone') view = 'supervisor';

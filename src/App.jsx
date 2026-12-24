@@ -777,6 +777,13 @@ const handleLogout = async () => {
     setAuthorizationReady(false);
   }
 };
+
+const handleSupervisorLogout = async () => {
+  rememberView("supervisor");
+  await handleLogout();
+  window.location.replace("#");
+};
+
   const [activeMenu, setActiveMenu] = useState(() => {
   return localStorage.getItem("aegis-active-menu") || "Dashboard";
 });
@@ -1394,6 +1401,7 @@ if (supervisorRequested) {
   return <Suspense fallback={<div className="login-screen"><p role="status">Φόρτωση Προβολής Επόπτη…</p></div>}>
     <Supervisor key={supervisorAuthorized ? authorizationIdentity(currentUser.user) : "denied"}
       session={supervisorAuthorized ? currentUser : null} hash={hash}
+      onLogout={supervisorAuthorized ? handleSupervisorLogout : undefined}
       returnToDashboard={() => rememberView("dashboard")}
       openFullIncidents={() => {
         rememberView("dashboard");
