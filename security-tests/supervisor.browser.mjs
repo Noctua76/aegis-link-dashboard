@@ -224,6 +224,18 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       await browserPage.locator('input[placeholder="Password"]').fill('fixture-password');
       await browserPage.locator('.login-form button[type=submit]').click();
     };
+    const signOutSupervisor = async browserPage => {
+      const start = calls.length;
+      await browserPage.locator('.supervisor-logout').click();
+      await browserPage.waitForSelector('input[placeholder="Username"]');
+      await browserPage.waitForFunction(() => !location.hash && !localStorage.getItem('aegis-current-user'));
+      const requests = calls.slice(start).filter(call => call.endpoint === '/admin/logout');
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].method, 'POST');
+      assert.equal(requests[0].auth, 'Bearer SYNTHETIC-DEMO');
+      assert.equal(await browserPage.$('.supervisor'), null);
+      assert.equal(await browserPage.$(fullDashboard), null);
+    };
     const mobilePage = async (context, phone, {restoreSession = false, standalone = false} = {}) => {
       const mobile = await context.newPage();
       await mobile.setUserAgent(phone.userAgent);
@@ -622,6 +634,11 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       await mobile.waitForSelector(supervisorCard);
       await mobile.goto(origin + '/?visit=saved-supervisor');
       await mobile.waitForSelector(supervisorCard);
+      await mobile.locator('.supervisor-tab[href="#supervisor/team"]').click();
+      await mobile.waitForFunction(() => location.hash === '#supervisor/team');
+      await signOutSupervisor(mobile);
+      await signIn(mobile, 'synthetic.owner');
+      await mobile.waitForSelector(supervisorCard);
       await mobile.locator('.supervisor-dashboard-return').click();
       await mobile.waitForSelector(fullDashboard);
       await mobile.close();
@@ -630,6 +647,9 @@ test('Supervisor compares the incident lifecycle, warns before stale data and ke
       await installed.goto(origin + '/');
       await installed.waitForSelector(supervisorCard);
       assert.equal(await installed.$(choice), null);
+      await signOutSupervisor(installed);
+      await signIn(installed, 'synthetic.owner');
+      await installed.waitForSelector(supervisorCard);
       await installed.locator('.supervisor-dashboard-return').click();
       await installed.waitForSelector(fullDashboard);
       await installed.reload();

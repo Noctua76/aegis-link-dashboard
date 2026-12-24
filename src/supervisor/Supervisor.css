@@ -143,6 +143,7 @@
 }
 .supervisor .supervisor-dashboard-return {
   display: grid;
+  margin-left: auto;
   align-content: center;
   justify-items: end;
   min-height: 44px;
@@ -152,6 +153,19 @@
   line-height: 1.3;
 }
 .supervisor .supervisor-dashboard-return span { color: var(--muted); }
+.supervisor .supervisor-logout {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--navy);
+  font-size: .75rem;
+  font-weight: 720;
+}
+.supervisor .supervisor-logout:disabled { opacity: .65; cursor: default; }
 .supervisor .supervisor-app-scroll {
   width: 100%; min-width: 0; max-width: none; padding: 0; margin: 0;
   scrollbar-width: thin; background: var(--surface);

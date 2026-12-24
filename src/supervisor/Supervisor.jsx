@@ -257,10 +257,11 @@ function SessionMessage({gate, refresh}) {
   </div>;
 }
 
-export default function Supervisor({session, hash, returnToDashboard, openFullIncidents}) {
+export default function Supervisor({session, hash, returnToDashboard, openFullIncidents, onLogout}) {
   const route = supervisorRoute(hash);
   const [filter, setFilter] = useState('open');
   const [pagination, setPagination] = useState(null);
+  const [signingOut, setSigningOut] = useState(false);
   const headingRef = useRef(null);
   const scroller = useRef(null);
   const {tab, id, section} = route;
@@ -299,6 +300,16 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
 
   const focusedMissing = <><Title headingRef={headingRef} name={tab === 'sites' ? 'Φύλαξη' : 'Συμβάν'}/>
     <p className="supervisor-empty" role="status">{tab === 'incidents' && !openReady  ? 'Φόρτωση συμβάντος…' : unavailable}</p></>;
+
+  async function signOut() {
+    setSigningOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   return <div className="supervisor" lang="el">
     <div className="supervisor-shell">
       <header className="supervisor-app-header">
@@ -307,6 +318,8 @@ export default function Supervisor({session, hash, returnToDashboard, openFullIn
         <a className="supervisor-dashboard-return" href={fullDashboardLink} onClick={returnToDashboard}>
           <span>ALD Demo</span><strong>Πλήρες Dashboard</strong>
         </a>
+        {onLogout && <button className="supervisor-logout" type="button" disabled={signingOut}
+          onClick={signOut}>Έξοδος</button>}
       </header>
       {gate === 'ready' && <RefreshWarning {...{resources, refresh, zone}}/>}
       <main className="supervisor-app-scroll" ref={scroller}>
